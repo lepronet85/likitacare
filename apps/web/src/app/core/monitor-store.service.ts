@@ -114,7 +114,7 @@ export class MonitorStore {
 
     forkJoin({
       monitors: this.api.getMonitors(),
-      alarms: this.api.getAlarms({ state: 'all', limit: 200 }),
+      alarms: this.api.getAlarms({ state: 'all', limit: 500 }),
     })
       .pipe(
         switchMap(({ monitors, alarms }) => {

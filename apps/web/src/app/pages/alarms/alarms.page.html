@@ -1,0 +1,326 @@
+<section class="alarms-page">
+  <header class="page-head">
+    <div>
+      <h1>Alarmes et seuils</h1>
+      <p>Historique unifié : chaque alarme a un début, une fin et une durée</p>
+    </div>
+    <button type="button" class="btn btn--secondary" (click)="exportCsv()">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 2v8M5 7l3 3 3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      Exporter (CSV)
+    </button>
+  </header>
+
+  @if (store.error(); as error) {
+    <div class="banner banner--error" role="alert">
+      <span>{{ error }}</span>
+      <button type="button" class="banner__action" (click)="store.refresh()">Réessayer</button>
+    </div>
+  }
+
+  <div class="alarms-toolbar">
+    <div class="chips" role="group" aria-label="Filtrer les alarmes">
+      @for (option of filterOptions; track option.key) {
+        <button
+          type="button"
+          class="chip"
+          [class.is-active]="filter() === option.key"
+          [attr.aria-pressed]="filter() === option.key"
+          (click)="filter.set(option.key)"
+        >
+          {{ option.label }} · {{ counts()[option.key] }}
+        </button>
+      }
+    </div>
+    <div class="toolbar-selects">
+      <label class="select-field">
+        <span class="sr-only">Filtrer par moniteur</span>
+        <select [value]="monitorFilter()" (change)="onFilterChange($event)">
+          <option value="all">Moniteur : tous</option>
+          @for (monitor of monitorOptions(); track monitor.deviceId) {
+            <option [value]="monitor.deviceId">{{ monitor.label }}</option>
+          }
+        </select>
+      </label>
+      <label class="select-field">
+        <span class="sr-only">Filtrer par période</span>
+        <select [value]="periodFilter()" (change)="onPeriodChange($event)">
+          @for (option of periodOptions; track option.key) {
+            <option [value]="option.key">Période : {{ option.label }}</option>
+          }
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <section class="table-card" aria-labelledby="alarms-table-title">
+    <h2 id="alarms-table-title" class="sr-only">Tableau des alarmes</h2>
+    @if (filteredAlarms().length === 0) {
+      <div class="empty-state">
+        <p>Aucune alarme ne correspond aux filtres sélectionnés.</p>
+      </div>
+    } @else {
+      <div class="table-scroll">
+        <table class="data-table alarms-table">
+          <thead>
+            <tr>
+              <th scope="col">État</th>
+              <th scope="col">Début</th>
+              <th scope="col">Moniteur · patient</th>
+              <th scope="col">Paramètre</th>
+              <th scope="col">Valeur</th>
+              <th scope="col">Seuil</th>
+              <th scope="col">Durée</th>
+              <th scope="col">Acquittée par</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (alarm of filteredAlarms(); track alarm.alertId) {
+              <tr [attr.data-tone]="alarmStateTone(alarm)">
+                <td>
+                  <span class="state-badge" [attr.data-tone]="alarmStateTone(alarm)">
+                    @if (alarm.active) {
+                      <span class="state-badge__dot" aria-hidden="true"></span>
+                    } @else {
+                      <span class="state-badge__dot state-badge__dot--hollow" aria-hidden="true"></span>
+                    }
+                    {{ alarmStateLabel(alarm) }}
+                  </span>
+                </td>
+                <td class="cell-mono">{{ alarmStartTime(alarm) }}</td>
+                <td>
+                  <span class="cell-strong">{{ bedLabel(alarm.deviceId) }} · {{ alarm.patientId }}</span>
+                  <span class="cell-sub">{{ alarm.deviceId }}</span>
+                </td>
+                <td>{{ alarmTypeLabel(alarm) }}</td>
+                <td class="cell-mono">{{ alarmValueLabel(alarm) }}</td>
+                <td class="cell-mono">{{ alarmThresholdLabel(alarm) }}</td>
+                <td class="cell-mono">{{ alarmDuration(alarm) }}</td>
+                <td>{{ acknowledgedLabel(alarm) }}</td>
+                <td class="cell-actions">
+                  @if (alarm.active && !alarm.acknowledgedAt) {
+                    <button
+                      type="button"
+                      class="btn btn--small"
+                      [class.btn--danger]="alarm.type !== 'technical'"
+                      [class.btn--outline-primary]="alarm.type === 'technical'"
+                      (click)="openAck(alarm)"
+                    >
+                      Acquitter
+                    </button>
+                  } @else {
+                    <a class="link-btn" [routerLink]="['/patients', alarm.deviceId]">Détail</a>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="table-footer">
+        {{ filteredAlarms().length }} alarme{{ filteredAlarms().length > 1 ? 's' : '' }}
+      </p>
+    }
+  </section>
+
+  <section class="table-card thresholds-section" aria-labelledby="thresholds-table-title">
+    <header class="section-head">
+      <div>
+        <h2 id="thresholds-table-title">Seuils et envoi par moniteur</h2>
+        <p>Une modification envoie une commande au simulateur ; la ligne affiche « En attente… » jusqu'à confirmation.</p>
+      </div>
+      <button type="button" class="btn btn--secondary" (click)="openApplyAll()">Appliquer à tous</button>
+    </header>
+
+    @if (thresholdsError(); as error) {
+      <p class="inline-error" role="alert">{{ error }}</p>
+    }
+
+    <div class="table-scroll">
+      <table class="data-table thresholds-table">
+        <thead>
+          <tr>
+            <th scope="col">Moniteur · patient</th>
+            <th scope="col">SpO2 &lt;</th>
+            <th scope="col">Température &lt;</th>
+            <th scope="col">Température &gt;</th>
+            <th scope="col">SpO2 envoyée</th>
+            <th scope="col">Temp. envoyée</th>
+            <th scope="col">État</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (monitor of monitors(); track monitor.deviceId) {
+            <tr>
+              <td>
+                <span class="cell-strong">{{ bedLabel(monitor.deviceId) }} · {{ monitor.patientId }}</span>
+                <span class="cell-sub">{{ monitor.deviceId }}</span>
+              </td>
+              @if (editingDeviceId() === monitor.deviceId) {
+                <td>
+                  <div class="threshold-input">
+                    <input
+                      type="number"
+                      [min]="thresholdBounds('spo2Lt').min"
+                      [max]="thresholdBounds('spo2Lt').max"
+                      [step]="thresholdBounds('spo2Lt').step"
+                      [value]="editDraft().spo2Lt"
+                      (input)="onEditInput('spo2Lt', $event)"
+                      (blur)="onEditBlur('spo2Lt', $event)"
+                      [attr.aria-label]="'Seuil SpO2 de ' + bedLabel(monitor.deviceId)"
+                    />
+                    <span>%</span>
+                  </div>
+                </td>
+                <td>
+                  <div class="threshold-input">
+                    <input
+                      type="number"
+                      [min]="thresholdBounds('temperatureLt').min"
+                      [max]="thresholdBounds('temperatureLt').max"
+                      [step]="thresholdBounds('temperatureLt').step"
+                      [value]="editDraft().temperatureLt"
+                      (input)="onEditInput('temperatureLt', $event)"
+                      (blur)="onEditBlur('temperatureLt', $event)"
+                      [attr.aria-label]="'Seuil température bas de ' + bedLabel(monitor.deviceId)"
+                    />
+                    <span>°C</span>
+                  </div>
+                </td>
+                <td>
+                  <div class="threshold-input">
+                    <input
+                      type="number"
+                      [min]="thresholdBounds('temperatureGt').min"
+                      [max]="thresholdBounds('temperatureGt').max"
+                      [step]="thresholdBounds('temperatureGt').step"
+                      [value]="editDraft().temperatureGt"
+                      (input)="onEditInput('temperatureGt', $event)"
+                      (blur)="onEditBlur('temperatureGt', $event)"
+                      [attr.aria-label]="'Seuil température haut de ' + bedLabel(monitor.deviceId)"
+                    />
+                    <span>°C</span>
+                  </div>
+                </td>
+              } @else {
+                <td><span class="value-chip">{{ thresholdLabel(monitor, 'spo2', 'lt') }}</span></td>
+                <td><span class="value-chip">{{ thresholdLabel(monitor, 'temperature', 'lt') }}</span></td>
+                <td><span class="value-chip">{{ thresholdLabel(monitor, 'temperature', 'gt') }}</span></td>
+              }
+              <td>
+                <span class="sent-flag" [class.is-off]="!monitor.spo2Enabled">{{ monitor.spo2Enabled ? 'Oui' : 'Non' }}</span>
+              </td>
+              <td>
+                <span class="sent-flag" [class.is-off]="!monitor.temperatureEnabled">
+                  {{ monitor.temperatureEnabled ? 'Oui' : 'Non' }}
+                </span>
+              </td>
+              <td>
+                <span class="state-badge" [attr.data-tone]="monitorStateTone(monitor)">
+                  <span class="state-badge__dot" aria-hidden="true"></span>
+                  {{ monitorStateLabel(monitor) }}
+                </span>
+              </td>
+              <td class="cell-actions">
+                @if (editingDeviceId() === monitor.deviceId) {
+                  <div class="row-actions">
+                    <button type="button" class="btn btn--small btn--ghost" [disabled]="pendingDeviceId() !== null" (click)="cancelEdit()">
+                      Annuler
+                    </button>
+                    <button type="button" class="btn btn--small btn--primary" [disabled]="pendingDeviceId() !== null" (click)="saveEdit(monitor)">
+                      {{ pendingDeviceId() === monitor.deviceId ? 'Envoi…' : 'Enregistrer' }}
+                    </button>
+                  </div>
+                } @else if (monitor.running) {
+                  <button type="button" class="btn btn--small btn--secondary" [disabled]="pendingDeviceId() !== null" (click)="startEdit(monitor)">
+                    Modifier
+                  </button>
+                } @else {
+                  <button type="button" class="btn btn--small btn--primary" [disabled]="pendingDeviceId() !== null" (click)="startMonitor(monitor.deviceId)">
+                    {{ pendingDeviceId() === monitor.deviceId ? 'Envoi…' : 'Démarrer' }}
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  @if (ackAlarm(); as alarm) {
+    <app-ack-alarm-modal
+      [alarm]="alarm"
+      [now]="store.clock()"
+      [pending]="ackPending()"
+      [error]="ackError()"
+      (cancel)="closeAck()"
+      (confirm)="confirmAck($event)"
+    />
+  }
+
+  @if (applyAllOpen()) {
+    <div class="modal-backdrop" (click)="onApplyAllBackdrop($event)">
+      <section class="apply-modal" role="dialog" aria-modal="true" aria-labelledby="apply-all-title">
+        <h2 id="apply-all-title">Appliquer des seuils à tous les moniteurs</h2>
+        <p class="apply-modal__hint">
+          Les valeurs suivantes seront envoyées aux {{ monitors().length }} moniteurs. Chaque ligne passera en
+          « En attente… » jusqu'à prise en compte.
+        </p>
+        <div class="apply-modal__grid">
+          <label class="apply-field">
+            <span>SpO2 &lt; (%)</span>
+            <input
+              type="number"
+              [min]="thresholdBounds('spo2Lt').min"
+              [max]="thresholdBounds('spo2Lt').max"
+              [step]="thresholdBounds('spo2Lt').step"
+              [value]="applyAllDraft().spo2Lt"
+              (input)="onApplyAllInput('spo2Lt', $event)"
+              (blur)="onApplyAllBlur('spo2Lt', $event)"
+              [disabled]="applyAllPending()"
+            />
+          </label>
+          <label class="apply-field">
+            <span>Température &lt; (°C)</span>
+            <input
+              type="number"
+              [min]="thresholdBounds('temperatureLt').min"
+              [max]="thresholdBounds('temperatureLt').max"
+              [step]="thresholdBounds('temperatureLt').step"
+              [value]="applyAllDraft().temperatureLt"
+              (input)="onApplyAllInput('temperatureLt', $event)"
+              (blur)="onApplyAllBlur('temperatureLt', $event)"
+              [disabled]="applyAllPending()"
+            />
+          </label>
+          <label class="apply-field">
+            <span>Température &gt; (°C)</span>
+            <input
+              type="number"
+              [min]="thresholdBounds('temperatureGt').min"
+              [max]="thresholdBounds('temperatureGt').max"
+              [step]="thresholdBounds('temperatureGt').step"
+              [value]="applyAllDraft().temperatureGt"
+              (input)="onApplyAllInput('temperatureGt', $event)"
+              (blur)="onApplyAllBlur('temperatureGt', $event)"
+              [disabled]="applyAllPending()"
+            />
+          </label>
+        </div>
+        @if (applyAllError(); as error) {
+          <p class="inline-error" role="alert">{{ error }}</p>
+        }
+        <footer class="apply-modal__footer">
+          <button type="button" class="btn btn--secondary" [disabled]="applyAllPending()" (click)="closeApplyAll()">Annuler</button>
+          <button type="button" class="btn btn--primary" [disabled]="applyAllPending() || monitors().length === 0" (click)="submitApplyAll()">
+            {{ applyAllPending() ? 'Application…' : 'Appliquer à tous' }}
+          </button>
+        </footer>
+      </section>
+    </div>
+  }
+</section>
