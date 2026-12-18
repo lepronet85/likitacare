@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './database/prisma.module.js';
+import { IngestionModule } from './ingestion/ingestion.module.js';
 import { MonitorsModule } from './monitors/monitors.module.js';
 
 /**
@@ -13,6 +14,7 @@ import { MonitorsModule } from './monitors/monitors.module.js';
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env', '../../.env'] }),
     PrismaModule,
     HealthModule,
+    IngestionModule,
     MonitorsModule,
   ],
 })
