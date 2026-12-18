@@ -116,6 +116,39 @@ Vous pouvez aussi lancer chaque application séparément : `npm run start:api` p
 `npm run start:web`. Si l'API n'est pas démarrée, la page affiche le message d'incident et la
 console Angular affiche `http proxy error ... ECONNREFUSED`.
 
+## Dépannage
+
+### Sass : `Tried writing to closed dispatcher` au démarrage du web
+
+Sur macOS 13, `npm run dev` (ou `npm run start:web`) peut échouer avec ces erreurs répétées :
+
+```
+[web] ✘ [ERROR] Tried writing to closed dispatcher [plugin angular-sass]
+[web] ✘ [ERROR] Dispatcher closed before compilation completed [plugin angular-sass]
+```
+
+Cause : le compilateur Dart natif embarqué par `sass-embedded` à partir de la version **1.98.0**
+exige **macOS 14+**. Sur macOS 13, le processus sass s'arrête immédiatement (message explicite
+dans les logs : `VM initialization failed: Current Mac OS X version 13.0 is lower than minimum
+supported version 14.0`), et Angular remonte les erreurs de dispatcher ci-dessus.
+
+Le dépôt épingle donc `sass-embedded` en **1.97.3** (dernière version compatible macOS 13) via
+`overrides` dans le `package.json` racine. Rien à faire après un `npm ci` / `npm install` ; si
+`node_modules/sass-embedded` indique `1.108.2`, supprimez `node_modules` et `package-lock.json`
+puis relancez `npm install` (npm réutilise sinon son lockfile caché).
+
+Sur macOS 14+, vous pouvez retirer cet `overrides` pour utiliser la version courante.
+
+Variable d'environnement alternative sans toucher aux dépendances : `NG_BUILD_SASS_EMBEDDED=0`
+force le compilateur Sass en JavaScript pur (plus lent, mais compatible partout).
+
+### Node.js trop ancien
+
+Angular CLI 22 exige Node.js `^22.22.3`, `^24.15.0` ou `>=26`. Avec une version antérieure,
+`ng serve` / `ng build` s'arrêtent avant la compilation avec
+`The Angular CLI requires a minimum Node.js version of ...`. Utilisez Node 24+ (prérequis
+indiqué plus haut), par exemple via `nvm use 24`.
+
 ## Conventions déjà en place
 
 - **Base de données** : PostgreSQL est fourni par `docker-compose.yml` et les paramètres de

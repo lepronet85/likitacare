@@ -20,6 +20,9 @@
     "test:e2e": "npm run test:e2e -w @starter/api",
     "check-env": "node scripts/check-env.mjs"
   },
+  "overrides": {
+    "sass-embedded": "1.97.3"
+  },
   "allowScripts": {
     "esbuild@0.28.2": true,
     "@parcel/watcher@2.6.0": true,
