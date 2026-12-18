@@ -25,6 +25,8 @@ export interface AlertPersistResult {
   /** true when a cleared message arrived without a known raised alarm */
   lateClear: boolean;
   alarm: Alarm;
+  /** stale active alarms closed because a new monitor alert replaced them */
+  replacedAlarms: Alarm[];
 }
 
 /**
@@ -153,11 +155,46 @@ export class IngestionStore {
       }
 
       const existing = await tx.alarm.findUnique({ where: { alertId: message.alertId } });
+      const operator = message.operator ?? null;
 
       if (message.state === 'raised') {
         if (existing) {
-          return { action: 'duplicate' as const, lateClear: false, alarm: existing };
+          return { action: 'duplicate' as const, lateClear: false, alarm: existing, replacedAlarms: [] };
         }
+
+        // A sync-seeded alarm or a missed clear may leave an active alarm for
+        // the same threshold while the simulator raises a new alertId.
+        const conflicting = await tx.alarm.findMany({
+          where: {
+            deviceId: message.deviceId,
+            type: message.type,
+            parameter: message.parameter,
+            operator,
+            clearedAt: null,
+            alertId: { not: message.alertId },
+          },
+        });
+        const replacedAlarms: Alarm[] = [];
+        for (const conflict of conflicting) {
+          const closed = await tx.alarm.update({
+            where: { alertId: conflict.alertId },
+            data: { clearedAt: timestamp, lastEventAt: timestamp },
+          });
+          await tx.eventLog.create({
+            data: {
+              deviceId: message.deviceId,
+              timestamp,
+              kind: 'alarm_cleared',
+              payload: {
+                alertId: conflict.alertId,
+                reason: 'superseded_by_monitor_alert',
+                replacedBy: message.alertId,
+              },
+            },
+          });
+          replacedAlarms.push(closed);
+        }
+
         const created = await tx.alarm.create({
           data: {
             alertId: message.alertId,
@@ -166,7 +203,7 @@ export class IngestionStore {
             type: message.type,
             severity: message.severity,
             parameter: message.parameter,
-            operator: message.operator ?? null,
+            operator,
             threshold: message.threshold ?? null,
             message: message.message,
             raisedAt: timestamp,
@@ -190,13 +227,13 @@ export class IngestionStore {
             },
           },
         });
-        return { action: 'raised' as const, lateClear: false, alarm: created };
+        return { action: 'raised' as const, lateClear: false, alarm: created, replacedAlarms };
       }
 
       // state === 'cleared'
       if (existing) {
         if (existing.clearedAt) {
-          return { action: 'duplicate' as const, lateClear: false, alarm: existing };
+          return { action: 'duplicate' as const, lateClear: false, alarm: existing, replacedAlarms: [] };
         }
         const updated = await tx.alarm.update({
           where: { alertId: message.alertId },
@@ -221,7 +258,44 @@ export class IngestionStore {
             },
           },
         });
-        return { action: 'cleared' as const, lateClear: false, alarm: updated };
+        return { action: 'cleared' as const, lateClear: false, alarm: updated, replacedAlarms: [] };
+      }
+
+      // The raised message may have been replaced by a sync-seeded alarm: close
+      // the matching active alarm instead of leaving it dangling.
+      const activeMatches = await tx.alarm.findMany({
+        where: {
+          deviceId: message.deviceId,
+          type: message.type,
+          parameter: message.parameter,
+          operator,
+          clearedAt: null,
+        },
+      });
+      if (activeMatches.length > 0) {
+        const target = activeMatches[0];
+        const updated = await tx.alarm.update({
+          where: { alertId: target.alertId },
+          data: { clearedAt: timestamp, clearedValue: message.value, lastEventAt: timestamp },
+        });
+        await tx.eventLog.create({
+          data: {
+            deviceId: message.deviceId,
+            timestamp,
+            kind: 'alarm_cleared',
+            payload: {
+              alertId: target.alertId,
+              simulatorAlertId: message.alertId,
+              type: target.type,
+              severity: target.severity,
+              parameter: target.parameter,
+              value: message.value,
+              message: message.message,
+              matchedExistingAlarm: true,
+            },
+          },
+        });
+        return { action: 'cleared' as const, lateClear: false, alarm: updated, replacedAlarms: [] };
       }
 
       // Defensive: store the alarm even if its raised message was never seen.
@@ -233,7 +307,7 @@ export class IngestionStore {
           type: message.type,
           severity: message.severity,
           parameter: message.parameter,
-          operator: message.operator ?? null,
+          operator,
           threshold: message.threshold ?? null,
           message: message.message,
           raisedAt: timestamp,
@@ -259,7 +333,7 @@ export class IngestionStore {
           },
         },
       });
-      return { action: 'cleared' as const, lateClear: true, alarm: created };
+      return { action: 'cleared' as const, lateClear: true, alarm: created, replacedAlarms: [] };
     });
   }
 }

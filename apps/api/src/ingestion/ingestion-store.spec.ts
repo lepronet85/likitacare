@@ -168,4 +168,64 @@ describeDb('IngestionStore (PostgreSQL)', () => {
     });
     expect(threshold?.value).toBe(35);
   });
+
+  it('reconciles a sync-seeded active alarm with the real monitor raise and clear', async () => {
+    const syntheticId = `${prefix}-SYNTH`;
+    const raisedAt = new Date('2026-12-08T13:10:00.000Z');
+    await prisma.alarm.create({
+      data: {
+        alertId: syntheticId,
+        deviceId,
+        patientId: 'PAT-TEST',
+        type: 'threshold',
+        severity: 'critical',
+        parameter: 'temperature',
+        operator: 'gt',
+        threshold: 38.5,
+        message: 'Temperature 39 °C > 38.5 °C',
+        raisedAt,
+        raisedValue: 39,
+        lastEventAt: raisedAt,
+      },
+    });
+
+    const realRaise: AlertMessage = {
+      alertId: `${prefix}-REAL`,
+      deviceId,
+      patientId: 'PAT-TEST',
+      timestamp: '2026-12-08T13:10:05.000Z',
+      type: 'threshold',
+      state: 'raised',
+      severity: 'critical',
+      parameter: 'temperature',
+      operator: 'gt',
+      threshold: 38.5,
+      value: 39.2,
+      message: 'Temperature 39.2 °C > 38.5 °C',
+    };
+    const raised = await store.persistAlert({ message: realRaise, receivedAt: new Date() });
+    expect(raised.action).toBe('raised');
+    expect(raised.replacedAlarms.map((alarm) => alarm.alertId)).toEqual([syntheticId]);
+
+    const synthetic = await prisma.alarm.findUniqueOrThrow({ where: { alertId: syntheticId } });
+    expect(synthetic.clearedAt).not.toBeNull();
+
+    // A cleared message with an unknown alertId closes the matching active alarm.
+    const cleared = await store.persistAlert({
+      message: {
+        ...realRaise,
+        alertId: `${prefix}-OTHER`,
+        state: 'cleared',
+        timestamp: '2026-12-08T13:10:15.000Z',
+        value: 37,
+      },
+      receivedAt: new Date(),
+    });
+    expect(cleared).toMatchObject({ action: 'cleared', lateClear: false });
+
+    const active = await prisma.alarm.findMany({
+      where: { deviceId, type: 'threshold', parameter: 'temperature', operator: 'gt', clearedAt: null },
+    });
+    expect(active).toHaveLength(0);
+  });
 });

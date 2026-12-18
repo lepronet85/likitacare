@@ -11,6 +11,7 @@ $color-navy: #0e1f3a; // header, titles
 // Surfaces and text
 $color-bg: #f4f7fb;
 $color-surface: #ffffff;
+$color-subtle: #f7f9fc;
 $color-border: #dce3ec;
 $color-text: #0e1f3a;
 $color-text-muted: #5a6b82;
@@ -65,6 +66,7 @@ $colors: (
   'navy': $color-navy,
   'bg': $color-bg,
   'surface': $color-surface,
+  'subtle': $color-subtle,
   'border': $color-border,
   'text': $color-text,
   'text-muted': $color-text-muted,

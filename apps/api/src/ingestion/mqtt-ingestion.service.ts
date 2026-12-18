@@ -8,6 +8,7 @@ import { RealtimeService } from '../realtime/realtime.service.js';
 import { IngestionStore } from './ingestion-store.js';
 import { parseAlertMessage, parseJsonPayload, parseVitalsMessage } from './message-parser.js';
 import { SequenceTracker } from './sequence-tracker.js';
+import { SimulatorSyncService } from './simulator-sync.service.js';
 import { parseMonitorTopic } from './topic.js';
 
 class ShutdownAbortError extends Error {
@@ -41,12 +42,14 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
   private inFlight: Promise<void> | null = null;
   private closing = false;
   private connectionLostLogged = false;
+  private syncTimer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
     private readonly store: IngestionStore,
     private readonly realtime: RealtimeService,
+    private readonly simulatorSync: SimulatorSyncService,
   ) {}
 
   /** Publishes a validated command to one monitor (QoS 1). */
@@ -66,6 +69,8 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit(): Promise<void> {
+    // Adopt alarms/thresholds that were already active in the simulator.
+    await this.simulatorSync.sync();
     await this.loadSequenceCheckpoints();
 
     const url = this.config.get<string>('MQTT_URL') ?? 'mqtt://localhost:1883';
@@ -94,6 +99,7 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
       this.connectionLostLogged = false;
       this.logger.log(`Connected to MQTT broker (sessionPresent=${connack.sessionPresent})`);
       this.subscribe(client);
+      this.scheduleSync();
     });
     client.on('offline', () => {
       if (!this.connectionLostLogged) {
@@ -108,6 +114,10 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     this.closing = true;
+    if (this.syncTimer) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
     const client = this.client;
     if (!client) {
       return;
@@ -135,6 +145,18 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
     }
     this.client = null;
     this.logger.log('MQTT ingestion stopped');
+  }
+
+  private scheduleSync(): void {
+    if (this.syncTimer) {
+      clearTimeout(this.syncTimer);
+    }
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
+      if (!this.closing) {
+        void this.simulatorSync.sync();
+      }
+    }, 1_500);
   }
 
   private async loadSequenceCheckpoints(): Promise<void> {
@@ -287,6 +309,9 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
       }
     } else {
       this.logger.debug(`Duplicate alert message ignored (${message.alertId})`);
+    }
+    for (const replaced of result.replacedAlarms) {
+      this.realtime.publish('alarm', { action: 'cleared', alarm: toAlarmView(replaced) });
     }
     if (result.action !== 'duplicate') {
       this.realtime.publish('alarm', {

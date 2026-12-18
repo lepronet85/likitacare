@@ -1,15 +1,192 @@
-<section class="status" [attr.data-state]="apiState()">
-  @switch (apiState()) {
-    @case ('loading') { <span>Connexion au serveur…</span> }
-    @case ('online') { <span>Serveur connecté</span> }
-    @case ('degraded') { <span>Service dégradé</span> }
-    @case ('offline') {
-      <span>Un incident est survenu, réessayez plus tard ou contactez le support.</span>
+<section class="dashboard">
+  <header class="dashboard__head">
+    <h1>Vue d'ensemble</h1>
+    <p>
+      @if (store.totalMonitors() > 0) {
+        {{ store.totalMonitors() }} moniteur{{ store.totalMonitors() > 1 ? 's' : '' }} · les patients en alarme sont affichés en
+        premier
+      } @else {
+        Surveillance en temps réel des constantes vitales
+      }
+    </p>
+  </header>
+
+  @if (store.error(); as error) {
+    <div class="banner banner--error" role="alert">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.5 15 14H1L8 1.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        <path d="M8 5.5v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <circle cx="8" cy="11.8" r="0.9" fill="currentColor" />
+      </svg>
+      <span>{{ error }}</span>
+      <button type="button" class="banner__action" (click)="store.refresh()">Réessayer</button>
+    </div>
+  }
+
+  @if (showConnectionBanner()) {
+    <div class="banner banner--warning" role="status">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path d="M8 4.6v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <circle cx="8" cy="11.4" r="0.9" fill="currentColor" />
+      </svg>
+      <span>{{ connectionBannerText() }}</span>
+    </div>
+  }
+
+  @if (store.loading() && store.monitors().length === 0) {
+    <div class="state-panel" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>Chargement des moniteurs…</p>
+    </div>
+  } @else {
+    <section class="summary-grid" aria-label="Synthèse">
+      <article class="summary-card">
+        <h2 class="summary-card__label">Moniteurs actifs</h2>
+        <div class="summary-card__value-row">
+          <span class="summary-card__value">{{ summary().runningValue }}</span>
+          <span class="summary-card__sub">{{ summary().stoppedSubtitle }}</span>
+        </div>
+      </article>
+      <article class="summary-card">
+        <h2 class="summary-card__label">Alarmes actives</h2>
+        <div class="summary-card__value-row">
+          <span class="summary-card__value" [attr.data-tone]="summary().criticalCount > 0 ? 'alarm' : 'muted'">
+            {{ summary().criticalCount }}
+          </span>
+          <span class="summary-card__sub">{{ summary().criticalSubtitle }}</span>
+        </div>
+      </article>
+      <article class="summary-card">
+        <h2 class="summary-card__label">Alertes techniques</h2>
+        <div class="summary-card__value-row">
+          <span class="summary-card__value" [attr.data-tone]="summary().technicalCount > 0 ? 'technical' : 'muted'">
+            {{ summary().technicalCount }}
+          </span>
+          <span class="summary-card__sub">{{ summary().technicalSubtitle }}</span>
+        </div>
+      </article>
+      <article class="summary-card">
+        <h2 class="summary-card__label">Dernière donnée reçue</h2>
+        <div class="summary-card__value-row">
+          <span class="summary-card__value" [attr.data-tone]="summary().latestTone">{{ summary().latestAge }}</span>
+          <span class="summary-card__sub">{{ summary().latestSubtitle }}</span>
+        </div>
+      </article>
+    </section>
+
+    <div class="toolbar">
+      <div class="chips" role="group" aria-label="Filtrer les moniteurs">
+        @for (option of filterOptions; track option.key) {
+          <button
+            type="button"
+            class="chip"
+            [class.is-active]="filter() === option.key"
+            [attr.aria-pressed]="filter() === option.key"
+            (click)="filter.set(option.key)"
+          >
+            {{ option.label }} · {{ counts()[option.key] }}
+          </button>
+        }
+      </div>
+
+      <label class="search-field">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="m10.6 10.6 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <input
+          type="search"
+          [value]="search()"
+          (input)="onSearchInput($event)"
+          placeholder="Rechercher un lit ou un patient"
+          aria-label="Rechercher un lit ou un patient"
+        />
+      </label>
+
+      <label class="sort-field">
+        Trier par
+        <select [value]="sort()" (change)="onSortChange($event)" aria-label="Trier les moniteurs">
+          @for (option of sortOptions; track option.key) {
+            <option [value]="option.key">{{ option.label }}</option>
+          }
+        </select>
+      </label>
+    </div>
+
+    @if (store.monitors().length === 0) {
+      <div class="state-panel">
+        <p>Aucun moniteur connecté pour le moment.</p>
+        <button type="button" class="btn btn--secondary" (click)="store.refresh()">Réessayer</button>
+      </div>
+    } @else if (filteredMonitors().length === 0) {
+      <div class="state-panel">
+        <p>Aucun moniteur ne correspond à ces filtres.</p>
+        <button type="button" class="btn btn--secondary" (click)="resetFilters()">Réinitialiser les filtres</button>
+      </div>
+    } @else {
+      <div class="dashboard__grid">
+        <div class="monitor-grid">
+          @for (monitor of filteredMonitors(); track monitor.deviceId) {
+            <app-monitor-card
+              [monitor]="monitor"
+              [history]="store.historyFor(monitor.deviceId)"
+              [now]="store.clock()"
+            />
+          }
+        </div>
+
+        <aside class="alarm-panel" aria-label="Alarmes en cours">
+          <header class="alarm-panel__head">
+            <h2>Alarmes en cours</h2>
+            @if (store.activeAlarmCount() > 0) {
+              <span class="alarm-panel__count" aria-label="Nombre d'alarmes actives">{{ store.activeAlarmCount() }}</span>
+            }
+          </header>
+
+          @if (store.activeAlarms().length === 0) {
+            <div class="alarm-panel__empty">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <path d="m5.2 8.2 1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Aucune alarme active</span>
+            </div>
+          } @else {
+            <ul class="alarm-list">
+              @for (alarm of store.activeAlarms(); track alarm.alertId) {
+                <li class="alarm-row" [attr.data-type]="alarm.type" [attr.data-severity]="alarm.severity">
+                  <span class="alarm-row__icon" aria-hidden="true">
+                    @if (alarm.type === 'technical') {
+                      <svg viewBox="0 0 16 16">
+                        <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                        <path d="M8 4.6v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                        <circle cx="8" cy="11.4" r="0.9" fill="currentColor" />
+                      </svg>
+                    } @else {
+                      <svg viewBox="0 0 16 16">
+                        <path d="M8 1.5 15 14H1L8 1.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                        <path d="M8 5.5v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                        <circle cx="8" cy="11.8" r="0.9" fill="currentColor" />
+                      </svg>
+                    }
+                  </span>
+                  <div class="alarm-row__content">
+                    <p class="alarm-row__title">{{ alarmTitle(alarm) }}</p>
+                    <p class="alarm-row__meta">{{ alarmSubtitle(alarm) }}</p>
+                  </div>
+                  <time class="alarm-row__time" [attr.datetime]="alarm.raisedAt">{{ elapsed(alarm) }}</time>
+                </li>
+              }
+            </ul>
+          }
+
+          <footer class="alarm-panel__footer">
+            <p>Terminées aujourd'hui : {{ store.clearedTodayCount() }}</p>
+            <a class="btn btn--secondary" routerLink="/alarmes">Voir l'historique des alarmes</a>
+          </footer>
+        </aside>
+      </div>
     }
   }
-</section>
-
-<section class="monitors">
-  <h2>Moniteurs</h2>
-  <p class="empty">Aucun moniteur connecté pour le moment.</p>
 </section>

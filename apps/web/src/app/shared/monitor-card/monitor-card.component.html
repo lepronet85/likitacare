@@ -1,0 +1,87 @@
+<article class="monitor-card" [attr.data-status]="status().code" [attr.aria-label]="bed() + ' — ' + status().label">
+  @if (alarmBannerVisible()) {
+    <div class="monitor-card__banner" [attr.data-tone]="status().tone">
+      @if (status().tone === 'alarm') {
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 1.5 15 14H1L8 1.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M8 5.5v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          <circle cx="8" cy="11.8" r="0.9" fill="currentColor" />
+        </svg>
+      } @else {
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M8 4.6v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          <circle cx="8" cy="11.4" r="0.9" fill="currentColor" />
+        </svg>
+      }
+      <span>{{ alarmBannerText() }}</span>
+    </div>
+  }
+
+  <div class="monitor-card__body">
+    <header class="monitor-card__header">
+      <div class="monitor-card__identity">
+        <a class="monitor-card__title" [routerLink]="['/patients', monitor().deviceId]">{{ bed() }}</a>
+        <p class="monitor-card__sub">{{ monitor().patientId }} · {{ monitor().deviceId }}</p>
+      </div>
+      <app-status-badge [tone]="status().tone" [label]="status().label" />
+    </header>
+
+    @if (staleNotice(); as notice) {
+      <p class="monitor-card__notice">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M8 7v3.6M8 4.8v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+        <span>{{ notice }}</span>
+      </p>
+    }
+
+    <div class="vitals-grid">
+      <div class="vital-tile" [class.is-alarm]="spo2Alarmed()">
+        <span class="vital-tile__label">SpO2</span>
+        @if (spo2Disabled()) {
+          <span class="vital-tile__disabled">Désactivé</span>
+        } @else {
+          <div class="vital-tile__value-row">
+            <span class="vital-tile__value vital-tile__value--spo2" [class.is-empty]="spo2Empty()">{{ spo2Value() }}</span>
+            <span class="vital-tile__unit">%</span>
+          </div>
+        }
+      </div>
+      <div class="vital-tile" [class.is-alarm]="temperatureAlarmed()">
+        <span class="vital-tile__label">Température</span>
+        @if (temperatureDisabled()) {
+          <span class="vital-tile__disabled">Désactivé</span>
+        } @else {
+          <div class="vital-tile__value-row">
+            <span class="vital-tile__value vital-tile__value--temperature" [class.is-empty]="temperatureEmpty()">
+              {{ temperatureValue() }}
+            </span>
+            <span class="vital-tile__unit">°C</span>
+          </div>
+        }
+      </div>
+    </div>
+
+    <div class="trends" aria-hidden="true">
+      <div class="trend-row">
+        <span class="trend-row__label">SpO2</span>
+        <app-sparkline [points]="spo2Points()" color="var(--color-chart-spo2)" [ariaLabel]="'Tendance SpO2 60 secondes de ' + bed()" />
+      </div>
+      <div class="trend-row">
+        <span class="trend-row__label">T°</span>
+        <app-sparkline [points]="temperaturePoints()" color="var(--color-chart-temperature)" [ariaLabel]="'Tendance température 60 secondes de ' + bed()" />
+      </div>
+    </div>
+
+    <footer class="monitor-card__footer">
+      <span class="monitor-card__age">{{ footerText() }}</span>
+      <a class="monitor-card__link" [routerLink]="['/patients', monitor().deviceId]" [attr.aria-label]="'Voir le détail de ' + bed()">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m6 3.5 4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </a>
+    </footer>
+  </div>
+</article>

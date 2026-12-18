@@ -1,6 +1,45 @@
-<header class="topbar">
-  <h1>Surveillance des patients</h1>
+<header class="app-header">
+  <div class="topbar">
+    <a class="brand" routerLink="/moniteurs" aria-label="Plateforme de surveillance — retour à la vue d'ensemble">
+      <svg class="brand__icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M2 12h4l2-6 4 12 3-8 2 2h5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <span class="brand__text">
+        <h1 class="brand__title">Plateforme de surveillance</h1>
+        <span class="brand__subtitle">Maternité · Salle de travail</span>
+      </span>
+    </a>
+
+    <div class="topbar__right">
+      <span class="connection" [attr.data-state]="connectionLabel().state" role="status" aria-live="polite">
+        <span class="connection__dot" aria-hidden="true"></span>
+        <span>{{ connectionLabel().text }}</span>
+      </span>
+      <time class="clock">{{ clockLabel() }}</time>
+    </div>
+  </div>
+
+  <nav class="main-nav" aria-label="Navigation principale">
+    <a routerLink="/moniteurs" class="nav-link" [class.is-active]="isOverviewActive()">Vue d'ensemble</a>
+    <a [routerLink]="detailLink()" class="nav-link" [class.is-active]="isDetailActive()">Détail patient</a>
+    <a routerLink="/alarmes" class="nav-link" [class.is-active]="isAlarmsActive()">
+      Alarmes et seuils
+      @if (store.activeAlarmCount() > 0) {
+        <span class="nav-badge" [attr.aria-label]="store.activeAlarmCount() + ' alarme(s) active(s)'">
+          {{ store.activeAlarmCount() }}
+        </span>
+      }
+    </a>
+  </nav>
 </header>
-<main class="content">
+
+<main class="app-main">
   <router-outlet />
 </main>
