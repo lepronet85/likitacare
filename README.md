@@ -61,6 +61,11 @@ npm run dev                         # API (:3000) + web dev server (:4200)
 Open http://localhost:4200. `npm run check-env` verifies Node, Docker, PostgreSQL, MQTT, simulator data and the
 optional API health endpoint.
 
+The connection settings come from the `DB_*` variables in `.env` (locally) or from the Compose service environment
+(`db` host, port 5432); the API and Prisma build the PostgreSQL URL from them. `DATABASE_URL` remains optional and
+takes precedence when set (e.g. a managed database), so credentials never need to be written as a literal URI in
+tracked files.
+
 > If the full Docker stack is already running, stop the API and web containers first
 > (`docker compose stop api web`) before using `npm run dev`, otherwise ports 3000/4200 conflict.
 

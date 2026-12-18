@@ -35,7 +35,11 @@ services:
     restart: unless-stopped
     environment:
       API_PORT: 3000
-      DATABASE_URL: postgresql://${DB_USER:-starter}:${DB_PASSWORD:-starter}@db:5432/${DB_NAME:-starter}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-starter}
+      DB_PASSWORD: ${DB_PASSWORD:-starter}
+      DB_NAME: ${DB_NAME:-starter}
       MQTT_URL: mqtt://simulator:1883
       SIMULATOR_HTTP_URL: http://simulator:8080
       MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-vitals-api-ingestor}

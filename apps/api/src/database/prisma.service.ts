@@ -2,6 +2,7 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { buildDatabaseUrl } from './database-url.js';
 
 /**
  * Single PrismaClient for the whole app (Nest singleton).
@@ -12,10 +13,15 @@ import { PrismaClient } from '../generated/prisma/client.js';
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor(config: ConfigService) {
-    const connectionString = config.get<string>('DATABASE_URL');
-    if (!connectionString) {
-      throw new Error('DATABASE_URL is not configured');
-    }
+    const connectionString =
+      config.get<string>('DATABASE_URL') ??
+      buildDatabaseUrl({
+        DB_USER: config.get<string>('DB_USER'),
+        DB_PASSWORD: config.get<string>('DB_PASSWORD'),
+        DB_HOST: config.get<string>('DB_HOST'),
+        DB_PORT: config.get<string>('DB_PORT'),
+        DB_NAME: config.get<string>('DB_NAME'),
+      });
     super({ adapter: new PrismaPg({ connectionString }) });
   }
 

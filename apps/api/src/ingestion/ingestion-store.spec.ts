@@ -5,6 +5,7 @@ import type { AlertMessage, VitalsMessage } from '@starter/contracts';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { PrismaService } from '../database/prisma.service.js';
+import { resolveDatabaseUrl } from '../database/database-url.js';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { IngestionStore } from './ingestion-store.js';
 
@@ -22,22 +23,20 @@ if (!process.env.DATABASE_URL) {
   }
 }
 
-const connectionString = process.env.DATABASE_URL;
+const connectionString = resolveDatabaseUrl(process.env);
 let client: PrismaClient | null = null;
 
-if (connectionString) {
-  const candidate = new PrismaClient({
-    adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 2_000 }),
-  });
-  try {
-    await Promise.race([
-      candidate.$queryRaw`SELECT 1`,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('database timeout')), 3_000)),
-    ]);
-    client = candidate;
-  } catch {
-    await candidate.$disconnect().catch(() => undefined);
-  }
+const candidate = new PrismaClient({
+  adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 2_000 }),
+});
+try {
+  await Promise.race([
+    candidate.$queryRaw`SELECT 1`,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('database timeout')), 3_000)),
+  ]);
+  client = candidate;
+} catch {
+  await candidate.$disconnect().catch(() => undefined);
 }
 
 const describeDb = client ? describe : describe.skip;

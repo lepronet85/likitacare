@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'prisma/config';
 
 // The repository keeps a single .env at the workspace root. When the Prisma CLI
-// runs from apps/api, load it before reading DATABASE_URL.
+// runs from apps/api, load it before reading the connection settings.
 for (const candidate of [resolve(process.cwd(), '.env'), resolve(process.cwd(), '../../.env')]) {
   if (existsSync(candidate)) {
     process.loadEnvFile(candidate);
@@ -11,9 +11,18 @@ for (const candidate of [resolve(process.cwd(), '.env'), resolve(process.cwd(), 
   }
 }
 
-// Fallback keeps `prisma generate` (postinstall, Docker build) working without
-// a .env file; migrations/commands always receive the real DATABASE_URL.
-const databaseUrl = process.env['DATABASE_URL'] ?? 'postgresql://starter:starter@localhost:5432/starter';
+function buildDatabaseUrl(): string {
+  const env = process.env;
+  const user = encodeURIComponent(env['DB_USER'] ?? 'starter');
+  const password = encodeURIComponent(env['DB_PASSWORD'] ?? 'starter');
+  const host = env['DB_HOST'] ?? 'localhost';
+  const port = env['DB_PORT'] ?? '5432';
+  const database = env['DB_NAME'] ?? 'starter';
+  return 'postgresql://' + user + ':' + password + '@' + host + ':' + port + '/' + database;
+}
+
+// DATABASE_URL stays optional: when omitted it is assembled from DB_* values.
+const databaseUrl = process.env['DATABASE_URL'] ?? buildDatabaseUrl();
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',
