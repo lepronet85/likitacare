@@ -1,7 +1,6 @@
-# Local environment: PostgreSQL + monitor simulator (MQTT broker included).
-# The API and the web app run on your machine: npm run dev
-#   docker compose up -d     start everything
-#   npm run check-env        check that everything answers
+# Full stack: PostgreSQL + simulator (MQTT broker included) + NestJS API + Angular web.
+#   docker compose up --build -d    builds and starts everything (web: http://localhost:4200)
+#   docker compose up -d db simulator   only infrastructure, then `npm run dev` on the host
 services:
   db:
     image: postgres:17-alpine
@@ -28,6 +27,35 @@ services:
       - "9001:9001" # MQTT over WebSocket
       - "8080:8080" # HTTP: /health, /monitors
     # The image has its own healthcheck on GET /health.
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      API_PORT: 3000
+      DATABASE_URL: postgresql://${DB_USER:-starter}:${DB_PASSWORD:-starter}@db:5432/${DB_NAME:-starter}
+      MQTT_URL: mqtt://simulator:1883
+      SIMULATOR_HTTP_URL: http://simulator:8080
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-vitals-api-ingestor}
+    ports:
+      - "${API_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      simulator:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-4200}:80"
+    depends_on:
+      - api
 
 volumes:
   db-data:

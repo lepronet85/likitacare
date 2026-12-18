@@ -1,0 +1,15 @@
+# Local build/runtime context: never copy dependencies, build outputs, secrets or local notes.
+node_modules
+**/node_modules
+dist
+**/dist
+.angular
+**/.angular
+coverage
+.git
+.env
+*.log
+.DS_Store
+AGENTS.md
+README_PRESENTATION.md
+apps/api/src/generated
