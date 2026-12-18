@@ -36,7 +36,9 @@ describe('SequenceTracker', () => {
       kind: 'reset',
       previousLastSequence: 50,
       receivedSequence: 1,
+      epoch: 1,
     });
+    expect(tracker.getEpoch('MON-001')).toBe(1);
     expect(tracker.observe('MON-001', 2, 5200)).toEqual({ kind: 'in-order' });
   });
 
@@ -47,7 +49,15 @@ describe('SequenceTracker', () => {
       kind: 'reset',
       previousLastSequence: 50,
       receivedSequence: 7,
+      epoch: 1,
     });
+  });
+
+  it('keeps the epoch across a seed/restart and increments it again on another reset', () => {
+    const tracker = new SequenceTracker();
+    tracker.seed('MON-001', 10, 1000, 2);
+    expect(tracker.getEpoch('MON-001')).toBe(2);
+    expect(tracker.observe('MON-001', 1, 5000)).toMatchObject({ kind: 'reset', epoch: 3 });
   });
 
   it('tracks each monitor independently', () => {

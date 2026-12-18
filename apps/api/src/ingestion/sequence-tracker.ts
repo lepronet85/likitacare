@@ -3,29 +3,33 @@ export type SequenceVerdict =
   | { kind: 'in-order' }
   | { kind: 'gap'; previousSequence: number; receivedSequence: number; missing: number }
   | { kind: 'duplicate'; lastSequence: number }
-  | { kind: 'reset'; previousLastSequence: number; receivedSequence: number };
+  | { kind: 'reset'; previousLastSequence: number; receivedSequence: number; epoch: number };
 
 interface DeviceSequenceState {
   lastSequence: number;
   lastTimestampMs: number;
+  epoch: number;
 }
 
 /**
  * Tracks the simulator `sequence` per monitor to detect gaps (lost messages)
  * and restarts (the simulator resets `sequence` to 1). Pure in-memory logic,
  * seeded from PostgreSQL at startup.
+ *
+ * `epoch` identifies one simulator run so measurements from a new run (sequence
+ * back to 1) do not collide with the previous run's (deviceId, sequence).
  */
 export class SequenceTracker {
   private readonly states = new Map<string, DeviceSequenceState>();
 
-  seed(deviceId: string, lastSequence: number, lastTimestampMs: number): void {
-    this.states.set(deviceId, { lastSequence, lastTimestampMs });
+  seed(deviceId: string, lastSequence: number, lastTimestampMs: number, epoch = 0): void {
+    this.states.set(deviceId, { lastSequence, lastTimestampMs, epoch });
   }
 
   observe(deviceId: string, sequence: number, timestampMs: number): SequenceVerdict {
     const state = this.states.get(deviceId);
     if (!state) {
-      this.states.set(deviceId, { lastSequence: sequence, lastTimestampMs: timestampMs });
+      this.states.set(deviceId, { lastSequence: sequence, lastTimestampMs: timestampMs, epoch: 0 });
       return { kind: 'first' };
     }
 
@@ -52,7 +56,8 @@ export class SequenceTracker {
       const previousLastSequence = state.lastSequence;
       state.lastSequence = sequence;
       state.lastTimestampMs = timestampMs;
-      return { kind: 'reset', previousLastSequence, receivedSequence: sequence };
+      state.epoch += 1;
+      return { kind: 'reset', previousLastSequence, receivedSequence: sequence, epoch: state.epoch };
     }
 
     return { kind: 'duplicate', lastSequence: state.lastSequence };
@@ -60,5 +65,9 @@ export class SequenceTracker {
 
   getLastSequence(deviceId: string): number | undefined {
     return this.states.get(deviceId)?.lastSequence;
+  }
+
+  getEpoch(deviceId: string): number {
+    return this.states.get(deviceId)?.epoch ?? 0;
   }
 }

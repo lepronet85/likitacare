@@ -43,6 +43,9 @@ model Monitor {
   spo2Enabled         Boolean   @default(true) @map("spo2_enabled")
   temperatureEnabled  Boolean   @default(true) @map("temperature_enabled")
   lastSequence        Int?      @map("last_sequence")
+  // Incremented when the simulator restarts (its sequence resets to 1), so that
+  // new measurements never collide with the previous run's (deviceId, sequence).
+  streamEpoch         Int       @default(0) @map("stream_epoch")
   lastReceivedAt      DateTime? @map("last_received_at") @db.Timestamptz(3)
   lastMeasurementAt   DateTime? @map("last_measurement_at") @db.Timestamptz(3)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -60,6 +63,7 @@ model Measurement {
   id          BigInt   @id @default(autoincrement())
   deviceId    String   @map("device_id")
   sequence    Int
+  streamEpoch Int      @default(0) @map("stream_epoch")
   timestamp   DateTime @db.Timestamptz(3)
   scenario    String?
   // null when the parameter is disabled or the SpO2 probe is disconnected
@@ -69,8 +73,8 @@ model Measurement {
 
   monitor Monitor @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
 
-  // Idempotence: one row per (monitor, sequence).
-  @@unique([deviceId, sequence])
+  // Idempotence: one row per (monitor, simulator run, sequence).
+  @@unique([deviceId, streamEpoch, sequence])
   @@index([deviceId, timestamp])
   @@map("measurements")
 }

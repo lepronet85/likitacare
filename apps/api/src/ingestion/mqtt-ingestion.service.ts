@@ -1,8 +1,10 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { topics } from '@starter/contracts';
+import { topics, type Command } from '@starter/contracts';
 import { connect, type DoneCallback, type IPublishPacket, type MqttClient } from 'mqtt';
+import { toAlarmView } from '../alarms/alarm-view.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import { IngestionStore } from './ingestion-store.js';
 import { parseAlertMessage, parseJsonPayload, parseVitalsMessage } from './message-parser.js';
 import { SequenceTracker } from './sequence-tracker.js';
@@ -44,7 +46,24 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
     private readonly store: IngestionStore,
+    private readonly realtime: RealtimeService,
   ) {}
+
+  /** Publishes a validated command to one monitor (QoS 1). */
+  async publishCommand(deviceId: string, command: Command): Promise<void> {
+    const client = this.client;
+    if (!client || !client.connected || this.closing) {
+      throw new ServiceUnavailableException('The monitor command could not be sent');
+    }
+    try {
+      await client.publishAsync(topics.commands(deviceId), JSON.stringify(command), { qos: 1 });
+    } catch (error) {
+      this.logger.error(
+        `Failed to publish command to ${deviceId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new ServiceUnavailableException('The monitor command could not be sent');
+    }
+  }
 
   async onModuleInit(): Promise<void> {
     await this.loadSequenceCheckpoints();
@@ -121,11 +140,16 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
   private async loadSequenceCheckpoints(): Promise<void> {
     const monitors = await this.prisma.monitor.findMany({
       where: { lastSequence: { not: null } },
-      select: { deviceId: true, lastSequence: true, lastMeasurementAt: true },
+      select: { deviceId: true, lastSequence: true, lastMeasurementAt: true, streamEpoch: true },
     });
     for (const monitor of monitors) {
       if (monitor.lastSequence !== null) {
-        this.tracker.seed(monitor.deviceId, monitor.lastSequence, monitor.lastMeasurementAt?.getTime() ?? 0);
+        this.tracker.seed(
+          monitor.deviceId,
+          monitor.lastSequence,
+          monitor.lastMeasurementAt?.getTime() ?? 0,
+          monitor.streamEpoch,
+        );
       }
     }
     this.logger.log(`Loaded sequence checkpoints for ${monitors.length} monitor(s)`);
@@ -217,6 +241,7 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
   private async ingestVitals(message: Parameters<IngestionStore['persistVitals']>[0]['message']): Promise<void> {
     const timestampMs = Date.parse(message.timestamp);
     const verdict = this.tracker.observe(message.deviceId, message.sequence, timestampMs);
+    const epoch = this.tracker.getEpoch(message.deviceId);
 
     if (verdict.kind === 'gap') {
       this.logger.warn(
@@ -224,18 +249,27 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
       );
     } else if (verdict.kind === 'reset') {
       this.logger.warn(
-        `Sequence reset on ${message.deviceId}: #${verdict.previousLastSequence} -> #${verdict.receivedSequence} (simulator restarted?)`,
+        `Sequence reset on ${message.deviceId}: #${verdict.previousLastSequence} -> #${verdict.receivedSequence} (simulator restarted, epoch ${epoch})`,
       );
     }
 
     const receivedAt = new Date();
     const result = await this.persistWithRetry(() =>
-      this.store.persistVitals({ message, verdict, receivedAt }),
+      this.store.persistVitals({ message, verdict, epoch, receivedAt }),
     );
-    if (verdict.kind === 'duplicate') {
-      this.logger.debug(
-        `Duplicate vitals ${message.deviceId}#${message.sequence} (new row inserted: ${result.inserted})`,
-      );
+    if (result.inserted) {
+      this.realtime.publish('vitals', {
+        deviceId: message.deviceId,
+        patientId: message.patientId,
+        sequence: message.sequence,
+        timestamp: message.timestamp,
+        scenario: message.scenario,
+        spo2: message.spo2?.value ?? null,
+        temperature: message.temperature?.value ?? null,
+        receivedAt: receivedAt.toISOString(),
+      });
+    } else if (verdict.kind === 'duplicate') {
+      this.logger.debug(`Duplicate vitals ${message.deviceId}#${message.sequence} ignored`);
     }
   }
 
@@ -253,6 +287,12 @@ export class MqttIngestionService implements OnModuleInit, OnModuleDestroy {
       }
     } else {
       this.logger.debug(`Duplicate alert message ignored (${message.alertId})`);
+    }
+    if (result.action !== 'duplicate') {
+      this.realtime.publish('alarm', {
+        action: result.action,
+        alarm: toAlarmView(result.alarm),
+      });
     }
   }
 

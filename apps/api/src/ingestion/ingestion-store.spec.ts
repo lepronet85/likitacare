@@ -70,11 +70,13 @@ describeDb('IngestionStore (PostgreSQL)', () => {
     const first = await store.persistVitals({
       message,
       verdict: { kind: 'first' },
+      epoch: 0,
       receivedAt,
     });
     const second = await store.persistVitals({
       message,
       verdict: { kind: 'in-order' },
+      epoch: 0,
       receivedAt,
     });
 
@@ -92,6 +94,7 @@ describeDb('IngestionStore (PostgreSQL)', () => {
     const result = await store.persistVitals({
       message,
       verdict: { kind: 'gap', previousSequence: 1, receivedSequence: 4, missing: 2 },
+      epoch: 0,
       receivedAt: new Date(),
     });
     expect(result.inserted).toBe(true);
@@ -102,6 +105,25 @@ describeDb('IngestionStore (PostgreSQL)', () => {
 
     const monitor = await prisma.monitor.findUniqueOrThrow({ where: { deviceId } });
     expect(monitor.lastSequence).toBe(4);
+  });
+
+  it('stores measurements from a new simulator run (sequence restarts at 1) in a new epoch', async () => {
+    const message = vitals(1, Date.parse('2026-12-08T13:05:00.000Z'));
+    const result = await store.persistVitals({
+      message,
+      verdict: { kind: 'reset', previousLastSequence: 4, receivedSequence: 1, epoch: 1 },
+      epoch: 1,
+      receivedAt: new Date(),
+    });
+    expect(result.inserted).toBe(true);
+
+    const rows = await prisma.measurement.findMany({ where: { deviceId, sequence: 1 } });
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.streamEpoch).sort((a, b) => a - b)).toEqual([0, 1]);
+
+    const monitor = await prisma.monitor.findUniqueOrThrow({ where: { deviceId } });
+    expect(monitor.streamEpoch).toBe(1);
+    expect(monitor.lastSequence).toBe(1);
   });
 
   it('keeps a single alarm row across duplicate raised/cleared messages', async () => {

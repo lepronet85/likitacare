@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import type { AlertMessage, VitalsMessage } from '@starter/contracts';
 import { PrismaService } from '../database/prisma.service.js';
+import type { Alarm } from '../generated/prisma/client.js';
 import type { SequenceVerdict } from './sequence-tracker.js';
 
 export interface VitalsPersistInput {
   message: VitalsMessage;
   verdict: SequenceVerdict;
+  epoch: number;
   receivedAt: Date;
 }
 
@@ -22,6 +24,7 @@ export interface AlertPersistResult {
   action: 'raised' | 'cleared' | 'duplicate';
   /** true when a cleared message arrived without a known raised alarm */
   lateClear: boolean;
+  alarm: Alarm;
 }
 
 /**
@@ -38,7 +41,7 @@ export class IngestionStore {
   constructor(private readonly prisma: PrismaService) {}
 
   async persistVitals(input: VitalsPersistInput): Promise<VitalsPersistResult> {
-    const { message, verdict, receivedAt } = input;
+    const { message, verdict, epoch, receivedAt } = input;
     const timestamp = new Date(message.timestamp);
     const advances =
       verdict.kind === 'first' ||
@@ -54,6 +57,7 @@ export class IngestionStore {
           patientId: message.patientId,
           scenario: message.scenario,
           lastSequence: advances ? message.sequence : null,
+          streamEpoch: epoch,
           lastReceivedAt: advances ? receivedAt : null,
           lastMeasurementAt: advances ? timestamp : null,
         },
@@ -62,6 +66,7 @@ export class IngestionStore {
               patientId: message.patientId,
               scenario: message.scenario,
               lastSequence: message.sequence,
+              streamEpoch: epoch,
               lastReceivedAt: receivedAt,
               lastMeasurementAt: timestamp,
             }
@@ -73,6 +78,7 @@ export class IngestionStore {
           {
             deviceId: message.deviceId,
             sequence: message.sequence,
+            streamEpoch: epoch,
             timestamp,
             scenario: message.scenario,
             spo2: message.spo2?.value ?? null,
@@ -104,6 +110,8 @@ export class IngestionStore {
             payload: {
               previousLastSequence: verdict.previousLastSequence,
               receivedSequence: verdict.receivedSequence,
+              previousEpoch: epoch - 1,
+              epoch,
             },
           },
         });
@@ -148,9 +156,9 @@ export class IngestionStore {
 
       if (message.state === 'raised') {
         if (existing) {
-          return { action: 'duplicate' as const, lateClear: false };
+          return { action: 'duplicate' as const, lateClear: false, alarm: existing };
         }
-        await tx.alarm.create({
+        const created = await tx.alarm.create({
           data: {
             alertId: message.alertId,
             deviceId: message.deviceId,
@@ -182,15 +190,15 @@ export class IngestionStore {
             },
           },
         });
-        return { action: 'raised' as const, lateClear: false };
+        return { action: 'raised' as const, lateClear: false, alarm: created };
       }
 
       // state === 'cleared'
       if (existing) {
         if (existing.clearedAt) {
-          return { action: 'duplicate' as const, lateClear: false };
+          return { action: 'duplicate' as const, lateClear: false, alarm: existing };
         }
-        await tx.alarm.update({
+        const updated = await tx.alarm.update({
           where: { alertId: message.alertId },
           data: {
             clearedAt: timestamp,
@@ -213,11 +221,11 @@ export class IngestionStore {
             },
           },
         });
-        return { action: 'cleared' as const, lateClear: false };
+        return { action: 'cleared' as const, lateClear: false, alarm: updated };
       }
 
       // Defensive: store the alarm even if its raised message was never seen.
-      await tx.alarm.create({
+      const created = await tx.alarm.create({
         data: {
           alertId: message.alertId,
           deviceId: message.deviceId,
@@ -251,7 +259,7 @@ export class IngestionStore {
           },
         },
       });
-      return { action: 'cleared' as const, lateClear: true };
+      return { action: 'cleared' as const, lateClear: true, alarm: created };
     });
   }
 }
