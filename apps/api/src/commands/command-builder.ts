@@ -1,3 +1,4 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { Command, Operator, Parameter, ScenarioName } from '@starter/contracts';
 import { PARAMETERS, SCENARIOS } from '@starter/contracts';
 import { IsBoolean, IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
@@ -14,29 +15,40 @@ export const COMMAND_NAMES = [
 export type CommandName = (typeof COMMAND_NAMES)[number];
 
 export class CommandDto {
+  @ApiProperty({
+    description: 'Command to send to the simulator',
+    enum: COMMAND_NAMES,
+    example: 'set-threshold',
+  })
   @IsIn(COMMAND_NAMES)
   command!: CommandName;
 
+  @ApiPropertyOptional({ description: 'set-parameters: enable/disable SpO2 publishing', example: true })
   @IsOptional()
   @IsBoolean()
   spo2?: boolean;
 
+  @ApiPropertyOptional({ description: 'set-parameters: enable/disable temperature publishing', example: true })
   @IsOptional()
   @IsBoolean()
   temperature?: boolean;
 
+  @ApiPropertyOptional({ description: 'Threshold parameter (set-threshold, remove-threshold)', enum: ['spo2', 'temperature'] })
   @IsOptional()
   @IsString()
   parameter?: string;
 
+  @ApiPropertyOptional({ description: 'Threshold operator: lt (lower than) or gt (greater than)', enum: ['lt', 'gt'] })
   @IsOptional()
   @IsString()
   operator?: string;
 
+  @ApiPropertyOptional({ description: 'Threshold value (set-threshold only)', example: 30 })
   @IsOptional()
   @IsNumber()
   value?: number;
 
+  @ApiPropertyOptional({ description: 'Scenario to apply (set-scenario only)', enum: SCENARIOS })
   @IsOptional()
   @IsString()
   scenario?: string;
