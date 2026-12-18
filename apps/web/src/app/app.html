@@ -18,6 +18,54 @@
     </a>
 
     <div class="topbar__right">
+      <div class="sound-controls" aria-label="Contrôle du son des alarmes">
+        @switch (sound.state().kind) {
+          @case ('disabled') {
+            <button
+              type="button"
+              class="sound-btn sound-btn--enable"
+              (click)="sound.enable()"
+              title="Les navigateurs bloquent le son tant que vous n'avez pas interagi avec la page"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M3 7.5h3l4-3v11l-4-3H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                <path d="m14 7 4 6m0-6-4 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <span>Activer le son</span>
+            </button>
+          }
+          @case ('muted') {
+            <span class="sound-pill sound-pill--muted" role="status">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M3 7.5h3l4-3v11l-4-3H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                <path d="m14 7 4 6m0-6-4 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <span>Son coupé · {{ sound.state().remainingLabel }}</span>
+            </span>
+            <button type="button" class="sound-link" (click)="sound.cancelMute()">Réactiver</button>
+          }
+          @case ('playing') {
+            <span class="sound-pill sound-pill--playing" role="status">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M3 7.5h3l4-3v11l-4-3H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                <path d="M13 7.2a4 4 0 0 1 0 5.6M15.4 4.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <span>{{ sound.state().label }}</span>
+            </span>
+            <button type="button" class="sound-link" (click)="sound.muteForTwoMinutes()">Couper 2 min</button>
+          }
+          @default {
+            <span class="sound-pill sound-pill--idle" role="status">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M3 7.5h3l4-3v11l-4-3H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                <path d="M13 7.2a4 4 0 0 1 0 5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <span>{{ sound.state().label }}</span>
+            </span>
+          }
+        }
+      </div>
+
       <span class="connection" [attr.data-state]="connectionLabel().state" role="status" aria-live="polite">
         <span class="connection__dot" aria-hidden="true"></span>
         <span>{{ connectionLabel().text }}</span>
@@ -39,6 +87,17 @@
     </a>
   </nav>
 </header>
+
+@if (sound.needsActivation()) {
+  <div class="sound-banner" role="alert">
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M3 7.5h3l4-3v11l-4-3H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+      <path d="m14 7 4 6m0-6-4 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+    </svg>
+    <span>Une alarme est active mais le son est désactivé. Activez le son pour être alerté.</span>
+    <button type="button" (click)="sound.enable()">Activer le son</button>
+  </div>
+}
 
 <main class="app-main">
   <router-outlet />

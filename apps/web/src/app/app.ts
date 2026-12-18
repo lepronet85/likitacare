@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, map, startWith } from 'rxjs';
+import { AlarmSoundService } from './core/alarm-sound.service';
 import { formatHeaderClock } from './core/format';
 import { MonitorStore } from './core/monitor-store.service';
 
@@ -14,6 +15,7 @@ import { MonitorStore } from './core/monitor-store.service';
 })
 export class App {
   protected readonly store = inject(MonitorStore);
+  protected readonly sound = inject(AlarmSoundService);
   private readonly router = inject(Router);
 
   protected readonly currentUrl = toSignal(
