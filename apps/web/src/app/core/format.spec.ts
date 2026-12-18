@@ -1,4 +1,4 @@
-import { alarmElapsed, alarmDisplayMessage, bedLabel, formatAge, formatDuration, formatHeaderClock, formatSpO2, formatTemperature } from './format';
+import { alarmElapsed, alarmDisplayMessage, alarmBannerTitle, bedLabel, commandSummary, formatAge, formatDuration, formatHeaderClock, formatSpO2, formatStatDuration, formatTemperature } from './format';
 import type { AlarmView } from './models';
 
 describe('format helpers', () => {
@@ -56,5 +56,10 @@ describe('format helpers', () => {
     expect(
       alarmDisplayMessage({ ...base, parameter: 'temperature', operator: 'gt', threshold: 38.5, raisedValue: 39.6 }),
     ).toBe('Température 39,6 °C > 38,5 °C');
+    expect(alarmBannerTitle(base)).toBe('Alarme critique · SpO2 86 % sous le seuil de 90 %');
+    expect(formatStatDuration(112_000)).toBe('1 min 52 s');
+    expect(commandSummary({ command: 'set-threshold', parameter: 'temperature', operator: 'lt', value: 30 })).toBe(
+      'Seuil température < 30 °C',
+    );
   });
 });

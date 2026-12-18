@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
-import { EventsQueryDto, MeasurementsQueryDto } from './monitors.dto.js';
+import { EventsQueryDto, MeasurementsQueryDto, SeriesQueryDto } from './monitors.dto.js';
 import { MonitorsService } from './monitors.service.js';
 
 @ApiTags('monitors')
@@ -67,6 +67,31 @@ export class MonitorsController {
   })
   getMeasurements(@Param('deviceId') deviceId: string, @Query() query: MeasurementsQueryDto) {
     return this.monitors.getMeasurements(deviceId, query);
+  }
+
+  @Get(':deviceId/series')
+  @ApiOperation({
+    summary: 'Chart series for a monitor over a period (server-side time bucketing + raw summary)',
+    description: 'Returns at most ~points averaged buckets (PostgreSQL date_bin) and accurate min/max/avg computed on raw measurements.',
+  })
+  @ApiParam({ name: 'deviceId', example: 'MON-002' })
+  @ApiOkResponse({
+    description: 'Bucketed series and raw summary',
+    schema: {
+      example: {
+        from: '2026-12-18T11:00:00.000Z',
+        to: '2026-12-18T11:15:00.000Z',
+        bucketSeconds: 1.5,
+        points: [{ timestamp: '2026-12-18T11:00:00.750Z', spo2: 97.2, temperature: 36.8, samples: 8 }],
+        summary: {
+          spo2: { count: 4400, min: 85, max: 99, avg: 94.2 },
+          temperature: { count: 4400, min: 36.4, max: 37.1, avg: 36.8 },
+        },
+      },
+    },
+  })
+  getSeries(@Param('deviceId') deviceId: string, @Query() query: SeriesQueryDto) {
+    return this.monitors.getSeries(deviceId, query);
   }
 
   @Get(':deviceId/events')

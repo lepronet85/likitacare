@@ -90,6 +90,31 @@ export interface MeasurementsPage {
   nextCursor: string | null;
 }
 
+export interface SeriesPoint {
+  timestamp: string;
+  spo2: number | null;
+  temperature: number | null;
+  samples: number;
+}
+
+export interface SeriesMetricSummary {
+  count: number;
+  min: number | null;
+  max: number | null;
+  avg: number | null;
+}
+
+export interface SeriesResponse {
+  from: string;
+  to: string;
+  bucketSeconds: number;
+  points: SeriesPoint[];
+  summary: {
+    spo2: SeriesMetricSummary;
+    temperature: SeriesMetricSummary;
+  };
+}
+
 export interface EventLogView {
   id: string;
   deviceId: string;

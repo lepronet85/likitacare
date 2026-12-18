@@ -1,0 +1,68 @@
+:host {
+  display: block;
+}
+
+.chart {
+  position: relative;
+  width: 100%;
+  touch-action: pan-y;
+}
+
+.chart__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1000 / 212;
+  user-select: none;
+}
+
+.chart__axis-label {
+  font-size: 11px;
+  fill: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__threshold-label {
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--color-alarm);
+}
+
+.chart__empty-label {
+  font-size: 13px;
+  fill: var(--color-text-muted);
+}
+
+.chart__tooltip {
+  position: absolute;
+  top: 10px;
+  z-index: 2;
+  min-width: 112px;
+  max-width: 230px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #16243a;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(14, 31, 58, 0.25);
+  transform: translateX(-50%);
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.chart__tooltip-time {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__tooltip-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__tooltip-alarm {
+  margin-top: 2px;
+  color: #ffb3b3;
+  font-size: 11px;
+}

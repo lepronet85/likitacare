@@ -10,6 +10,7 @@ import type {
   MonitorView,
   SendCommandRequest,
   SendCommandResponse,
+  SeriesResponse,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -26,6 +27,15 @@ export class ApiService {
 
   getMeasurements(deviceId: string, query: MeasurementQuery = {}): Observable<MeasurementsPage> {
     return this.http.get<MeasurementsPage>(`/api/monitors/${encodeURIComponent(deviceId)}/measurements`, {
+      params: this.toParams(query),
+    });
+  }
+
+  getSeries(
+    deviceId: string,
+    query: { from?: string; to?: string; points?: number } = {},
+  ): Observable<SeriesResponse> {
+    return this.http.get<SeriesResponse>(`/api/monitors/${encodeURIComponent(deviceId)}/series`, {
       params: this.toParams(query),
     });
   }

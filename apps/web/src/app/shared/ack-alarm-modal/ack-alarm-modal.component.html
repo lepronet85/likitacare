@@ -1,0 +1,79 @@
+<div class="modal-backdrop" (click)="onBackdrop($event)">
+  <section
+    class="modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="ack-modal-title"
+    aria-describedby="ack-modal-summary"
+  >
+    <header class="modal__header">
+      <h2 id="ack-modal-title">{{ title() }}</h2>
+    </header>
+
+    <p id="ack-modal-summary" class="modal__summary">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.5 15 14H1L8 1.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        <path d="M8 5.5v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <circle cx="8" cy="11.8" r="0.9" fill="currentColor" />
+      </svg>
+      <span>{{ summary() }}</span>
+    </p>
+
+    <form class="modal__form" (submit)="$event.preventDefault(); submit()">
+      <label class="field">
+        <span class="field__label">Soignant (obligatoire)</span>
+        <input
+          type="text"
+          name="caregiver"
+          autocomplete="name"
+          placeholder="Ex. H. Issa"
+          [value]="caregiver()"
+          (input)="onCaregiverInput($event)"
+          [disabled]="pending()"
+          required
+        />
+      </label>
+
+      <fieldset class="reason" [disabled]="pending()">
+        <legend class="field__label">Motif d'acquittement (obligatoire)</legend>
+        @for (reason of reasons; track reason.key) {
+          <label class="reason__option" [class.is-selected]="selectedReason() === reason.key">
+            <input
+              type="radio"
+              name="reason"
+              [value]="reason.key"
+              [checked]="selectedReason() === reason.key"
+              (change)="selectReason(reason.key)"
+            />
+            <span>{{ reason.label }}</span>
+          </label>
+        }
+      </fieldset>
+
+      <label class="field">
+        <span class="field__label">
+          Précisions {{ selectedReason() === 'other' ? '(obligatoires)' : '(optionnelles)' }}
+        </span>
+        <textarea
+          name="details"
+          rows="2"
+          placeholder="Contexte ou action réalisée…"
+          [value]="details()"
+          (input)="onDetailsInput($event)"
+          [disabled]="pending()"
+        ></textarea>
+      </label>
+
+      @if (error(); as message) {
+        <p class="modal__error" role="alert">{{ message }}</p>
+      }
+
+      <footer class="modal__footer">
+        <button type="button" class="btn btn--secondary" (click)="cancel.emit()" [disabled]="pending()">Annuler</button>
+        <button type="submit" class="btn btn--danger" [disabled]="!canSubmit()">
+          {{ pending() ? 'Enregistrement…' : "Acquitter l'alarme" }}
+        </button>
+      </footer>
+    </form>
+  </section>
+</div>

@@ -1,0 +1,480 @@
+<section class="patient-page">
+  @if (store.error(); as error) {
+    <div class="banner banner--error" role="alert">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.5 15 14H1L8 1.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        <path d="M8 5.5v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <circle cx="8" cy="11.8" r="0.9" fill="currentColor" />
+      </svg>
+      <span>{{ error }}</span>
+      <button type="button" class="banner__action" (click)="store.refresh()">Réessayer</button>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="state-panel" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>Chargement du patient…</p>
+    </div>
+  } @else if (notFound()) {
+    <div class="state-panel">
+      <p>Ce moniteur est inconnu ou ne transmet plus de données.</p>
+      <a class="btn btn--secondary" routerLink="/moniteurs">← Retour à la vue d'ensemble</a>
+    </div>
+  } @else if (monitor(); as m) {
+    <a class="back-link" routerLink="/moniteurs">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="m10 3.5-4.5 4.5L10 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span>Vue d'ensemble</span>
+    </a>
+
+    <section class="patient-banner" aria-label="Informations patient">
+      <div class="patient-banner__avatar" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="8.5" r="3.7" fill="none" stroke="currentColor" stroke-width="1.7" />
+          <path d="M4.8 20c.8-3.7 3.6-5.6 7.2-5.6s6.4 1.9 7.2 5.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        </svg>
+      </div>
+      <div class="patient-banner__identity">
+        <div class="patient-banner__title-row">
+          <h1>{{ bed() }} · {{ m.patientId }}</h1>
+          @if (status(); as patientStatus) {
+            <app-status-badge [tone]="patientStatus.tone" [label]="patientStatus.label" />
+          }
+        </div>
+        <p class="patient-banner__subtitle">
+          Patient suivi en temps réel · Moniteur {{ m.deviceId }} · Scénario {{ scenarioLabel(m.scenario) }}
+        </p>
+      </div>
+      <dl class="patient-banner__meta">
+        <div>
+          <dt>Moniteur</dt>
+          <dd>{{ m.deviceId }}</dd>
+        </div>
+        <div>
+          <dt>Scénario</dt>
+          <dd>{{ scenarioLabel(m.scenario) }}</dd>
+        </div>
+        <div>
+          <dt>Dernière donnée</dt>
+          <dd>{{ formatAgeSince(m.latest?.receivedAt ?? m.lastReceivedAt) }} · n° {{ sequenceLabel(m.latest?.sequence ?? m.lastSequence) }}</dd>
+        </div>
+      </dl>
+      <div class="patient-banner__action">
+        <button type="button" class="btn btn--outline-primary" [disabled]="togglePending()" (click)="togglePublishing()">
+          {{ togglePending() ? 'Envoi…' : m.running ? "Arrêter l'envoi" : "Démarrer l'envoi" }}
+        </button>
+        @if (commandError(); as commandError) {
+          <p class="inline-error" role="alert">{{ commandError }}</p>
+        }
+      </div>
+    </section>
+
+    @if (primaryAlarm(); as alarm) {
+      <section class="alarm-banner" [attr.data-tone]="alarm.type === 'technical' ? 'technical' : 'alarm'" role="alert">
+        <span class="alarm-banner__icon" aria-hidden="true">
+          @if (alarm.type === 'technical') {
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <path d="M12 7v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <circle cx="12" cy="16.5" r="1.1" fill="currentColor" />
+            </svg>
+          } @else {
+            <svg viewBox="0 0 24 24">
+              <path d="M12 2.5 22 20.5H2L12 2.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+              <path d="M12 8v5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <circle cx="12" cy="17" r="1.2" fill="currentColor" />
+            </svg>
+          }
+        </span>
+        <div class="alarm-banner__content">
+          <p class="alarm-banner__title">{{ alarmTitle(alarm) }}</p>
+          <p class="alarm-banner__subtitle">{{ alarmSubtitle(alarm) }}</p>
+        </div>
+        @if (!alarm.acknowledgedAt) {
+          <button type="button" class="btn btn--light" (click)="openAck()">Acquitter…</button>
+        }
+      </section>
+    }
+
+    <div class="chart-toolbar">
+      <div class="period-group">
+        <span class="period-group__label">Période</span>
+        <div class="segmented" role="group" aria-label="Période affichée">
+          @for (option of periods; track option.key) {
+            <button
+              type="button"
+              class="segmented__button"
+              [class.is-active]="period() === option.key"
+              [attr.aria-pressed]="period() === option.key"
+              (click)="setPeriod(option.key)"
+            >
+              {{ option.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <label class="check">
+        <input type="checkbox" [checked]="live()" (change)="onLiveChange($event)" />
+        <span>Suivre en direct</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" [checked]="showMarkers()" (change)="onMarkersChange($event)" />
+        <span>Marqueurs d'alarme</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" [checked]="showNormalZone()" (change)="onNormalZoneChange($event)" />
+        <span>Zone normale</span>
+      </label>
+
+      <p class="chart-toolbar__hint">Survolez une courbe pour lire une valeur précise</p>
+    </div>
+
+    <div class="detail-grid">
+      <div class="charts-column">
+        <!-- SpO2 -->
+        <section class="chart-card" [class.is-alarm]="spo2Out()" aria-labelledby="spo2-chart-title">
+          <header class="chart-card__head">
+            <div class="chart-card__value-block">
+              <h2 id="spo2-chart-title">SpO2</h2>
+              <div class="chart-card__big-value" [class.is-alarm]="spo2Out()" [class.is-muted]="m.spo2Enabled === false || currentSpo2() === null">
+                <span>{{ m.spo2Enabled === false ? '—' : spo2Value() }}</span>
+                <small>%</small>
+              </div>
+            </div>
+            <dl class="chart-stats">
+              <div>
+                <dt>Min {{ periodLabel() }}</dt>
+                <dd>{{ metricLabel(spo2Stats().min, 'spo2') }}</dd>
+              </div>
+              <div>
+                <dt>Max</dt>
+                <dd>{{ metricLabel(spo2Stats().max, 'spo2') }}</dd>
+              </div>
+              <div>
+                <dt>Moyenne</dt>
+                <dd>{{ metricLabel(spo2Stats().avg, 'spo2') }}</dd>
+              </div>
+              <div>
+                <dt>{{ statLabel('spo2') }}</dt>
+                <dd>{{ formatOutOfRange(spo2Stats().outOfRangeMs) }}</dd>
+              </div>
+            </dl>
+            <span class="state-pill" [attr.data-tone]="spo2Pill().tone">
+              <span class="state-pill__dot" aria-hidden="true"></span>
+              {{ spo2Pill().label }}
+            </span>
+          </header>
+          @if (seriesError(); as error) {
+            <div class="chart-error" role="alert">
+              <span>{{ error }}</span>
+              <button type="button" (click)="retrySeries()">Réessayer</button>
+            </div>
+          }
+          <div [class.is-loading]="seriesLoading()">
+            <app-vital-chart
+              title="SpO2"
+              unit="%"
+              parameter="spo2"
+              [points]="spo2Points()"
+              [thresholds]="spo2Thresholds()"
+              [alarms]="deviceAlarms()"
+              [markersVisible]="showMarkers()"
+              [normalZoneVisible]="showNormalZone()"
+              color="var(--color-chart-spo2)"
+              [windowStart]="windowStart()"
+              [windowEnd]="windowEnd()"
+              [liveEnd]="live()"
+              [ariaLabel]="'Courbe SpO2 ' + periodLabel() + ' de ' + bed()"
+            />
+          </div>
+        </section>
+
+        <!-- Température -->
+        <section class="chart-card" [class.is-alarm]="temperatureOut()" aria-labelledby="temp-chart-title">
+          <header class="chart-card__head">
+            <div class="chart-card__value-block">
+              <h2 id="temp-chart-title">Température</h2>
+              <div class="chart-card__big-value" [class.is-alarm]="temperatureOut()" [class.is-muted]="m.temperatureEnabled === false || currentTemperature() === null">
+                <span>{{ m.temperatureEnabled === false ? '—' : temperatureValue() }}</span>
+                <small>°C</small>
+              </div>
+            </div>
+            <dl class="chart-stats">
+              <div>
+                <dt>Min {{ periodLabel() }}</dt>
+                <dd>{{ metricLabel(temperatureStats().min, 'temperature') }}</dd>
+              </div>
+              <div>
+                <dt>Max</dt>
+                <dd>{{ metricLabel(temperatureStats().max, 'temperature') }}</dd>
+              </div>
+              <div>
+                <dt>Moyenne</dt>
+                <dd>{{ metricLabel(temperatureStats().avg, 'temperature') }}</dd>
+              </div>
+              <div>
+                <dt>{{ statLabel('temperature') }}</dt>
+                <dd>{{ formatOutOfRange(temperatureStats().outOfRangeMs) }}</dd>
+              </div>
+            </dl>
+            <span class="state-pill" [attr.data-tone]="temperaturePill().tone">
+              <span class="state-pill__dot" aria-hidden="true"></span>
+              {{ temperaturePill().label }}
+            </span>
+          </header>
+          <div [class.is-loading]="seriesLoading()">
+            <app-vital-chart
+              title="Température"
+              unit="°C"
+              parameter="temperature"
+              [points]="temperaturePoints()"
+              [thresholds]="temperatureThresholds()"
+              [alarms]="deviceAlarms()"
+              [markersVisible]="showMarkers()"
+              [normalZoneVisible]="showNormalZone()"
+              color="var(--color-chart-temperature)"
+              [windowStart]="windowStart()"
+              [windowEnd]="windowEnd()"
+              [liveEnd]="live()"
+              [ariaLabel]="'Courbe de température ' + periodLabel() + ' de ' + bed()"
+            />
+          </div>
+        </section>
+      </div>
+
+      <aside class="side-column">
+        <!-- Thresholds -->
+        <section class="side-card thresholds-card" aria-labelledby="thresholds-title">
+          <header class="side-card__head">
+            <h2 id="thresholds-title">Seuils d'alarme</h2>
+            <span class="preview-pill" [class.is-dirty]="draftDirty()">
+              <span class="preview-pill__dot" aria-hidden="true"></span>
+              {{ draftDirty() ? 'Aperçu non appliqué' : 'Seuils appliqués' }}
+            </span>
+          </header>
+
+          <div class="threshold-row">
+            <div class="threshold-row__head">
+              <span class="threshold-row__label">SpO2 · alarme si &lt;</span>
+              <span class="threshold-row__current">actuel {{ appliedSpo2Label() }}</span>
+            </div>
+            <div class="threshold-row__controls">
+              <input
+                type="range"
+                [min]="thresholdBounds('spo2Lt').min"
+                [max]="thresholdBounds('spo2Lt').max"
+                [step]="thresholdBounds('spo2Lt').step"
+                [value]="draft().spo2Lt"
+                (input)="onThresholdInput('spo2Lt', $event)"
+                aria-label="Seuil SpO2 inférieur"
+              />
+              <div class="threshold-row__value">
+                <input
+                  type="number"
+                  [min]="thresholdBounds('spo2Lt').min"
+                  [max]="thresholdBounds('spo2Lt').max"
+                  [step]="thresholdBounds('spo2Lt').step"
+                  [value]="draft().spo2Lt"
+                  (input)="onThresholdInput('spo2Lt', $event)"
+                  (blur)="onThresholdBlur('spo2Lt', $event)"
+                  aria-label="Valeur du seuil SpO2 inférieur"
+                />
+                <span>%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="threshold-row">
+            <div class="threshold-row__head">
+              <span class="threshold-row__label">Température · alarme si &lt;</span>
+              <span class="threshold-row__current">actuel {{ appliedTemperatureLtLabel() }}</span>
+            </div>
+            <div class="threshold-row__controls">
+              <input
+                type="range"
+                [min]="thresholdBounds('temperatureLt').min"
+                [max]="thresholdBounds('temperatureLt').max"
+                [step]="thresholdBounds('temperatureLt').step"
+                [value]="draft().temperatureLt"
+                (input)="onThresholdInput('temperatureLt', $event)"
+                aria-label="Seuil température inférieur"
+              />
+              <div class="threshold-row__value">
+                <input
+                  type="number"
+                  [min]="thresholdBounds('temperatureLt').min"
+                  [max]="thresholdBounds('temperatureLt').max"
+                  [step]="thresholdBounds('temperatureLt').step"
+                  [value]="draft().temperatureLt"
+                  (input)="onThresholdInput('temperatureLt', $event)"
+                  (blur)="onThresholdBlur('temperatureLt', $event)"
+                  aria-label="Valeur du seuil température inférieur"
+                />
+                <span>°C</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="threshold-row">
+            <div class="threshold-row__head">
+              <span class="threshold-row__label">Température · alarme si &gt;</span>
+              <span class="threshold-row__current">actuel {{ appliedTemperatureGtLabel() }}</span>
+            </div>
+            <div class="threshold-row__controls">
+              <input
+                type="range"
+                [min]="thresholdBounds('temperatureGt').min"
+                [max]="thresholdBounds('temperatureGt').max"
+                [step]="thresholdBounds('temperatureGt').step"
+                [value]="draft().temperatureGt"
+                (input)="onThresholdInput('temperatureGt', $event)"
+                aria-label="Seuil température supérieur"
+              />
+              <div class="threshold-row__value">
+                <input
+                  type="number"
+                  [min]="thresholdBounds('temperatureGt').min"
+                  [max]="thresholdBounds('temperatureGt').max"
+                  [step]="thresholdBounds('temperatureGt').step"
+                  [value]="draft().temperatureGt"
+                  (input)="onThresholdInput('temperatureGt', $event)"
+                  (blur)="onThresholdBlur('temperatureGt', $event)"
+                  aria-label="Valeur du seuil température supérieur"
+                />
+                <span>°C</span>
+              </div>
+            </div>
+          </div>
+
+          @if (thresholdsError(); as error) {
+            <p class="inline-error" role="alert">{{ error }}</p>
+          }
+
+          <div class="threshold-actions">
+            <button type="button" class="btn btn--secondary" [disabled]="!draftDirty() || applyingThresholds()" (click)="cancelThresholds()">
+              Annuler
+            </button>
+            <button type="button" class="btn btn--primary" [disabled]="!draftDirty() || applyingThresholds()" (click)="applyThresholds()">
+              {{ applyingThresholds() ? 'Application…' : 'Appliquer' }}
+            </button>
+          </div>
+        </section>
+
+        <!-- Event journal -->
+        <section class="side-card journal-card" aria-labelledby="journal-title">
+          <header class="side-card__head">
+            <h2 id="journal-title">Journal des événements</h2>
+            <span class="side-card__meta">{{ periodLabel() }}</span>
+          </header>
+
+          @if (eventsError(); as error) {
+            <div class="inline-error" role="alert">
+              <span>{{ error }}</span>
+              <button type="button" (click)="retryEvents()">Réessayer</button>
+            </div>
+          } @else if (eventsLoading() && visibleEvents().length === 0) {
+            <p class="journal-empty">Chargement du journal…</p>
+          } @else if (visibleEvents().length === 0) {
+            <p class="journal-empty">Aucun événement sur la période.</p>
+          } @else {
+            <ul class="journal-list">
+              @for (event of visibleEvents(); track event.id) {
+                <li class="journal-row" [attr.data-tone]="eventInfo(event).tone">
+                  <time class="journal-row__time" [attr.datetime]="event.timestamp">{{ eventTime(event) }}</time>
+                  <span class="journal-row__icon" aria-hidden="true">
+                    @switch (event.kind) {
+                      @case ('alarm_raised') {
+                        <svg viewBox="0 0 16 16">
+                          <path d="M8 1.5 15 14H1L8 1.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                          <path d="M8 5.5v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                          <circle cx="8" cy="11.8" r="0.9" fill="currentColor" />
+                        </svg>
+                      }
+                      @case ('alarm_cleared') {
+                        <svg viewBox="0 0 16 16">
+                          <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                          <path d="m5.2 8.2 1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      }
+                      @case ('alarm_acknowledged') {
+                        <svg viewBox="0 0 16 16">
+                          <path d="M2.5 8.4 6 11.8l7.5-7.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      }
+                      @case ('command_sent') {
+                        <svg viewBox="0 0 16 16">
+                          <path d="M3 5h10M3 8h6M3 11h8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                        </svg>
+                      }
+                      @default {
+                        <svg viewBox="0 0 16 16">
+                          <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+                          <path d="M8 4.8v3.6l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      }
+                    }
+                  </span>
+                  <div class="journal-row__content">
+                    <p class="journal-row__title">{{ eventInfo(event).title }}</p>
+                    <p class="journal-row__subtitle">{{ eventInfo(event).subtitle }}</p>
+                  </div>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+      </aside>
+    </div>
+
+    <!-- Alarm timeline -->
+    <section class="timeline-card" aria-labelledby="timeline-title">
+      <header class="timeline-card__head">
+        <h2 id="timeline-title">Frise des alarmes · dernière heure</h2>
+        <div class="timeline-legend">
+          <span class="legend-chip legend-chip--critical"><span></span>Critique</span>
+          <span class="legend-chip legend-chip--technical"><span></span>Technique</span>
+          <span class="legend-chip legend-chip--command"><span></span>Commande</span>
+        </div>
+      </header>
+      <div class="timeline" role="img" [attr.aria-label]="'Frise des alarmes de ' + bed() + ' sur la dernière heure'">
+        @if (timelineSegments().length === 0 && timelineMarkers().length === 0) {
+          <p class="timeline__empty">Aucune alarme sur la dernière heure.</p>
+        } @else {
+          <div class="timeline__track">
+            @for (segment of timelineSegments(); track segment.alertId + segment.leftPct) {
+              <span
+                class="timeline__segment"
+                [attr.data-tone]="segment.type === 'technical' ? 'technical' : 'critical'"
+                [style.left.%]="segment.leftPct"
+                [style.width.%]="segment.widthPct"
+                [attr.title]="segment.label"
+              ></span>
+            }
+            @for (marker of timelineMarkers(); track $index) {
+              <span class="timeline__marker" [style.left.%]="marker.leftPct" title="Commande envoyée"></span>
+            }
+          </div>
+        }
+        <div class="timeline__axis">
+          @for (tick of timelineTicks(); track $index) {
+            <span [style.left.%]="tick.leftPct" [attr.data-anchor]="tick.anchor">{{ tick.label }}</span>
+          }
+        </div>
+      </div>
+    </section>
+
+    @if (ackAlarm(); as alarm) {
+      <app-ack-alarm-modal
+        [alarm]="alarm"
+        [now]="store.clock()"
+        [pending]="ackPending()"
+        [error]="ackError()"
+        (cancel)="closeAck()"
+        (confirm)="confirmAck($event)"
+      />
+    }
+  }
+</section>

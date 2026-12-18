@@ -3,7 +3,7 @@ import { toAlarmView } from '../alarms/alarm-view.js';
 import type { AlarmView } from '../alarms/alarm-view.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Measurement, Monitor } from '../generated/prisma/client.js';
-import type { EventsQueryDto, MeasurementsQueryDto } from './monitors.dto.js';
+import type { EventsQueryDto, MeasurementsQueryDto, SeriesQueryDto } from './monitors.dto.js';
 import type { MonitorLatestView, MonitorView, ThresholdView } from './monitor-view.js';
 
 export interface MeasurementView {
@@ -33,6 +33,49 @@ export interface EventLogView {
 export interface EventsPage {
   items: EventLogView[];
   nextCursor: string | null;
+}
+
+export interface SeriesPointView {
+  timestamp: string;
+  spo2: number | null;
+  temperature: number | null;
+  samples: number;
+}
+
+export interface SeriesMetricSummary {
+  count: number;
+  min: number | null;
+  max: number | null;
+  avg: number | null;
+}
+
+export interface SeriesResponse {
+  from: string;
+  to: string;
+  bucketSeconds: number;
+  points: SeriesPointView[];
+  summary: {
+    spo2: SeriesMetricSummary;
+    temperature: SeriesMetricSummary;
+  };
+}
+
+interface SeriesRow {
+  timestamp: Date;
+  spo2: number | null;
+  temperature: number | null;
+  samples: number;
+}
+
+interface SeriesSummaryRow {
+  spo2_count: number;
+  spo2_min: number | null;
+  spo2_max: number | null;
+  spo2_avg: number | null;
+  temperature_count: number;
+  temperature_min: number | null;
+  temperature_max: number | null;
+  temperature_avg: number | null;
 }
 
 function toMeasurementView(row: Measurement): MeasurementView {
@@ -92,6 +135,76 @@ export class MonitorsService {
     return {
       items: page.map(toMeasurementView),
       nextCursor: hasMore ? page[page.length - 1].id.toString() : null,
+    };
+  }
+
+  async getSeries(deviceId: string, query: SeriesQueryDto): Promise<SeriesResponse> {
+    await this.assertMonitorExists(deviceId);
+    const to = query.to ? new Date(query.to) : new Date();
+    const from = query.from ? new Date(query.from) : new Date(to.getTime() - 15 * 60 * 1_000);
+    if (from.getTime() >= to.getTime()) {
+      throw new BadRequestException('"from" must be before "to"');
+    }
+    const targetPoints = query.points ?? 600;
+    const durationSeconds = (to.getTime() - from.getTime()) / 1_000;
+    const bucketSeconds = Math.max(0.2, durationSeconds / targetPoints);
+
+    const rows = await this.prisma.$queryRaw<SeriesRow[]>`
+      SELECT
+        date_bin(make_interval(secs => ${bucketSeconds}::double precision), "timestamp", ${from}::timestamptz)
+          + make_interval(secs => ${bucketSeconds}::double precision / 2) AS "timestamp",
+        AVG(spo2)::float8 AS spo2,
+        AVG(temperature)::float8 AS temperature,
+        COUNT(*)::int AS samples
+      FROM measurements
+      WHERE device_id = ${deviceId}
+        AND "timestamp" >= ${from}::timestamptz
+        AND "timestamp" <= ${to}::timestamptz
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `;
+
+    const summaryRows = await this.prisma.$queryRaw<SeriesSummaryRow[]>`
+      SELECT
+        COUNT(spo2)::int AS spo2_count,
+        MIN(spo2)::float8 AS spo2_min,
+        MAX(spo2)::float8 AS spo2_max,
+        AVG(spo2)::float8 AS spo2_avg,
+        COUNT(temperature)::int AS temperature_count,
+        MIN(temperature)::float8 AS temperature_min,
+        MAX(temperature)::float8 AS temperature_max,
+        AVG(temperature)::float8 AS temperature_avg
+      FROM measurements
+      WHERE device_id = ${deviceId}
+        AND "timestamp" >= ${from}::timestamptz
+        AND "timestamp" <= ${to}::timestamptz
+    `;
+    const summary = summaryRows[0];
+
+    return {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      bucketSeconds: Number(bucketSeconds.toFixed(3)),
+      points: rows.map((row) => ({
+        timestamp: new Date(row.timestamp).toISOString(),
+        spo2: row.spo2,
+        temperature: row.temperature,
+        samples: row.samples,
+      })),
+      summary: {
+        spo2: {
+          count: summary?.spo2_count ?? 0,
+          min: summary?.spo2_min ?? null,
+          max: summary?.spo2_max ?? null,
+          avg: summary?.spo2_avg ?? null,
+        },
+        temperature: {
+          count: summary?.temperature_count ?? 0,
+          min: summary?.temperature_min ?? null,
+          max: summary?.temperature_max ?? null,
+          avg: summary?.temperature_avg ?? null,
+        },
+      },
     };
   }
 

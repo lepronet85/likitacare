@@ -27,6 +27,26 @@ export class MeasurementsQueryDto {
   cursor?: string;
 }
 
+export class SeriesQueryDto {
+  @ApiPropertyOptional({ description: 'Start of the period (ISO 8601). Defaults to 15 minutes before "to"' })
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'End of the period (ISO 8601). Defaults to now' })
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
+
+  @ApiPropertyOptional({ description: 'Target number of chart points (server-side bucketing)', minimum: 50, maximum: 2000, default: 600 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(50)
+  @Max(2000)
+  points?: number;
+}
+
 export class EventsQueryDto {
   @ApiPropertyOptional({ description: 'Start of the period (ISO 8601)' })
   @IsOptional()
