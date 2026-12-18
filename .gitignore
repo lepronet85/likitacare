@@ -6,3 +6,5 @@ coverage/
 *.log
 .DS_Store
 AGENTS.md
+apps/api/src/generated/
+README_PRESENTATION.md

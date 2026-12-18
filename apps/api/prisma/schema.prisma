@@ -1,0 +1,145 @@
+// Prisma schema for the vitals monitoring platform.
+// Design notes:
+// - Measurements are stored raw (one row per MQTT vitals message) so nothing is lost.
+//   The unique constraint (deviceId, sequence) makes ingestion idempotent: the same
+//   MQTT message (QoS 1 can deliver duplicates) can never be stored twice.
+// - Alarms keep their full lifecycle in one row (raised -> optional cleared -> optional acknowledged).
+// - Timestamps are timestamptz(3): the simulator publishes milliseconds precision.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AlertType {
+  threshold
+  technical
+}
+
+enum AlertSeverity {
+  critical
+  warning
+}
+
+enum AlertParameter {
+  spo2
+  temperature
+}
+
+enum AlertOperator {
+  lt
+  gt
+}
+
+model Monitor {
+  deviceId            String    @id @map("device_id")
+  patientId           String    @map("patient_id")
+  scenario            String?
+  running             Boolean   @default(true)
+  spo2Enabled         Boolean   @default(true) @map("spo2_enabled")
+  temperatureEnabled  Boolean   @default(true) @map("temperature_enabled")
+  lastSequence        Int?      @map("last_sequence")
+  lastReceivedAt      DateTime? @map("last_received_at") @db.Timestamptz(3)
+  lastMeasurementAt   DateTime? @map("last_measurement_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  measurements Measurement[]
+  alarms       Alarm[]
+  thresholds   Threshold[]
+  events       EventLog[]
+
+  @@map("monitors")
+}
+
+model Measurement {
+  id          BigInt   @id @default(autoincrement())
+  deviceId    String   @map("device_id")
+  sequence    Int
+  timestamp   DateTime @db.Timestamptz(3)
+  scenario    String?
+  // null when the parameter is disabled or the SpO2 probe is disconnected
+  spo2        Float?
+  temperature Float?
+  receivedAt  DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  monitor Monitor @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  // Idempotence: one row per (monitor, sequence).
+  @@unique([deviceId, sequence])
+  @@index([deviceId, timestamp])
+  @@map("measurements")
+}
+
+model Alarm {
+  alertId           String          @id @map("alert_id")
+  deviceId          String          @map("device_id")
+  patientId         String          @map("patient_id")
+  type              AlertType
+  severity          AlertSeverity
+  parameter         AlertParameter
+  operator          AlertOperator?
+  threshold         Float?
+  message           String
+  raisedAt          DateTime        @map("raised_at") @db.Timestamptz(3)
+  raisedValue       Float?          @map("raised_value")
+  clearedAt         DateTime?       @map("cleared_at") @db.Timestamptz(3)
+  clearedValue      Float?          @map("cleared_value")
+  lastEventAt       DateTime        @map("last_event_at") @db.Timestamptz(3)
+  acknowledgedAt    DateTime?       @map("acknowledged_at") @db.Timestamptz(3)
+  acknowledgedBy    String?         @map("acknowledged_by")
+  acknowledgeReason String?         @map("acknowledge_reason")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  monitor Monitor @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@index([deviceId, raisedAt])
+  @@index([clearedAt])
+  @@map("alarms")
+}
+
+model Threshold {
+  id        String          @id @default(cuid())
+  deviceId  String          @map("device_id")
+  parameter AlertParameter
+  operator  AlertOperator
+  value     Float
+  updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  monitor Monitor @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  // The simulator accepts one threshold per (parameter, operator) pair.
+  @@unique([deviceId, parameter, operator])
+  @@map("thresholds")
+}
+
+// Audit trail of commands sent to the simulator (monitor id or "all").
+model CommandLog {
+  id          String   @id @default(uuid())
+  deviceId    String   @map("device_id")
+  payload     Json
+  publishedAt DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  @@index([deviceId, publishedAt])
+  @@map("command_logs")
+}
+
+// Unified timeline for the patient detail screen (alarms, commands, gaps, connection events).
+model EventLog {
+  id        BigInt   @id @default(autoincrement())
+  deviceId  String   @map("device_id")
+  timestamp DateTime @db.Timestamptz(3)
+  kind      String
+  payload   Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  monitor Monitor @relation(fields: [deviceId], references: [deviceId], onDelete: Cascade)
+
+  @@index([deviceId, timestamp])
+  @@map("event_logs")
+}

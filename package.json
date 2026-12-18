@@ -27,7 +27,9 @@
     "esbuild@0.28.2": true,
     "@parcel/watcher@2.6.0": true,
     "lmdb@3.5.9": true,
-    "msgpackr-extract@3.0.7": true
+    "msgpackr-extract@3.0.7": true,
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

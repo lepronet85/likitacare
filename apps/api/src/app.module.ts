@@ -1,13 +1,19 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { HealthModule } from './health/health.module.js';
+import { PrismaModule } from './database/prisma.module.js';
+import { MonitorsModule } from './monitors/monitors.module.js';
 
 /**
- * No database library is wired in on purpose: choose the ORM or driver you
- * prefer (Prisma, TypeORM, Drizzle, MikroORM, pg…). Connection settings are
- * provided as environment variables (see .env.example).
+ * Prisma (PostgreSQL through the pg driver adapter) stores measurements and alarms.
+ * Connection settings come from environment variables (see .env.example).
  */
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env', '../../.env'] }), HealthModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env', '../../.env'] }),
+    PrismaModule,
+    HealthModule,
+    MonitorsModule,
+  ],
 })
 export class AppModule {}
